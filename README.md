@@ -36,6 +36,21 @@ Both commands query the reporting schema. `claim` exposes current claim
 versions and derived reporting fields. `claim_diagnosis` exposes claim and
 diagnosis identifiers only. See [DESIGN.md](DESIGN.md) for the exact semantics.
 
+## Interactive follow-ups
+
+```sh
+python run_chat.py --as-of 2026-11-30
+```
+
+Ask “How many approved visits were there last month?” and follow up with
+“And in Malaysia?” The interaction uses recent questions and replies to resolve
+references. Every new report runs a fresh query through the same guard. The
+session uses one reference date and retains bounded excerpts from the last
+six turns in memory. The interactive CLI calls the same Python tool loop
+directly. Type `/sql` to view the most recent reply's SQL, `/reset` to clear the
+conversation, or `/quit` to exit. Tool traces are written only when
+`TRACE_FILE` is set. The two submission commands still run independently.
+
 ## Verification
 
 ```sh

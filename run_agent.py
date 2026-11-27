@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+from collections.abc import Sequence
 from contextlib import ExitStack
 from datetime import date
 from time import monotonic
@@ -34,6 +35,15 @@ and its currency when relevant. For answered results the program renders the ver
 directly for the reader. Use an empty answer string for answered. Mention applicable business
 assumptions (date, status, currency, excluded groups or overlapping diagnoses) explicitly.
 Never respond with free text instead of using final_answer."""
+
+CONVERSATION = """
+Previous user and assistant messages provide context for the latest user turn.
+A short follow-up may update a filter or answer a clarification. Carry forward its
+referenced metric and filters unless the new turn changes them. If the reference
+is unclear, ask a focused clarification. A new question may set its own scope.
+Previous results and SQL are context only. Run fresh SQL for every new report
+and only reference evidence from this turn. The same access rules apply.
+"""
 
 
 def tool(name, description, properties, required):
@@ -100,10 +110,11 @@ def finish(args, evidence):
     return response(status, rendered, selected, assumptions)
 
 
-def answer_question(question: str, as_of: str) -> dict:
+def answer_question(question: str, as_of: str, *, history: Sequence[dict[str, str]] = ()) -> dict:
     reference = date.fromisoformat(as_of)
     model = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini-2025-04-14")
-    inputs = [{"role": "user", "content": question}]
+    instructions = SYSTEM + CONVERSATION if history else SYSTEM
+    inputs = [*history, {"role": "user", "content": question}]
     options = {"temperature": 0} if model.startswith("gpt-4.1") else {}
     evidence = {}
     deadline = monotonic() + 108
@@ -115,7 +126,7 @@ def answer_question(question: str, as_of: str) -> dict:
             if remaining < 8:
                 break
             turn = client.responses.create(
-                model=model, instructions=SYSTEM, input=inputs, tools=TOOLS,
+                model=model, instructions=instructions, input=inputs, tools=TOOLS,
                 tool_choice="required", parallel_tool_calls=False, store=False,
                 max_output_tokens=1200, timeout=min(remaining - 5, 60), **options,
             )
@@ -151,27 +162,30 @@ def answer_question(question: str, as_of: str) -> dict:
     return response("unanswerable", "I could not verify an answer within the query budget.")
 
 
+def safe_answer_question(question: str, as_of: str, *, history: Sequence[dict[str, str]] = ()) -> dict:
+    try:
+        return answer_question(question, as_of, history=history)
+    except APIConnectionError as exc:
+        log("OpenAI connection failed:", type(exc).__name__)
+        return response("unanswerable", "The reporting model is unavailable or timed out.")
+    except APIStatusError as exc:
+        log("OpenAI rejected the request:", exc.status_code, exc.code)
+        return response("unanswerable", "The reporting model could not run. Check the execution log.")
+    except OpenAIError as exc:
+        log("OpenAI client configuration failed:", type(exc).__name__)
+        return response("unanswerable", "The reporting model is not configured. Check the execution log.")
+    except Exception as exc:
+        log("Report failed:", type(exc).__name__, str(exc)[:180])
+        return response("unanswerable", "The report could not be completed. Check the execution log.")
+
+
 def main():
     load_dotenv()
     parser = argparse.ArgumentParser()
     parser.add_argument("--question", required=True)
     parser.add_argument("--as-of", required=True)
     args = parser.parse_args()
-    try:
-        result = answer_question(args.question, args.as_of)
-    except APIConnectionError as exc:
-        log("OpenAI connection failed:", type(exc).__name__)
-        result = response("unanswerable", "The reporting model is unavailable or timed out.")
-    except APIStatusError as exc:
-        log("OpenAI rejected the request:", exc.status_code, exc.code)
-        result = response("unanswerable", "The reporting model could not run. Check the execution log.")
-    except OpenAIError as exc:
-        log("OpenAI client configuration failed:", type(exc).__name__)
-        result = response("unanswerable", "The reporting model is not configured. Check the execution log.")
-    except Exception as exc:
-        log("Report failed:", type(exc).__name__, str(exc)[:180])
-        result = response("unanswerable", "The report could not be completed. Check the execution log.")
-    print(to_json(result))
+    print(to_json(safe_answer_question(args.question, args.as_of)))
 
 
 if __name__ == "__main__":

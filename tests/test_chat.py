@@ -1,0 +1,46 @@
+import json
+import unittest
+from unittest.mock import patch
+
+from run_chat import HISTORY_TURNS, Conversation
+
+
+class ConversationTest(unittest.TestCase):
+    @patch("run_chat.safe_answer_question")
+    def test_followup_receives_clarification_and_reset_clears_it(self, answer):
+        answer.side_effect = [
+            {"status": "clarify", "answer": "What period should I use?",
+             "sql": [], "assumptions": []},
+            {"status": "answered", "answer": "Approved claims: 7.",
+             "sql": ["SELECT 7 AS approved_claims"], "assumptions": ["Used last month."]},
+            {"status": "clarify", "answer": "What should I count?",
+             "sql": [], "assumptions": []},
+        ]
+        session = Conversation("2026-11-30")
+        session.ask("Count claims for a period I will specify.")
+        session.ask("Last month.")
+        self.assertEqual(answer.call_args.args, ("Last month.", "2026-11-30"))
+        history = answer.call_args.kwargs["history"]
+        self.assertEqual(history[0], {"role": "user", "content": "Count claims for a period I will specify."})
+        self.assertEqual(json.loads(history[1]["content"])["answer_excerpt"], "What period should I use?")
+        self.assertEqual(session.last_sql, ["SELECT 7 AS approved_claims"])
+
+        session.reset()
+        self.assertEqual(session.last_sql, [])
+        session.ask("And in Malaysia?")
+        self.assertEqual(answer.call_args.kwargs["history"], [])
+
+    @patch("run_chat.safe_answer_question")
+    def test_memory_retains_only_recent_turns(self, answer):
+        answer.return_value = {"status": "answered", "answer": "Drugs: 7.",
+                               "sql": ["SELECT count(*) FROM drug"], "assumptions": []}
+        session = Conversation("2026-11-30")
+        for index in range(HISTORY_TURNS + 2):
+            session.ask(f"Question {index}")
+        history = answer.call_args.kwargs["history"]
+        self.assertEqual(len(history), HISTORY_TURNS * 2)
+        self.assertEqual(history[0]["content"], "Question 1")
+
+
+if __name__ == "__main__":
+    unittest.main()
