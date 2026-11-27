@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.venv/
+.runtime/
+__pycache__/
+*.py[cod]
+*.duckdb
+*.duckdb.wal
+*.jsonl
+.DS_Store
