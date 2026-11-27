@@ -51,7 +51,11 @@ directly. Type `/sql` to view the most recent reply's SQL, `/reset` to clear the
 conversation, or `/quit` to exit. Tool traces are written only when
 `TRACE_FILE` is set. The two submission commands still run independently.
 
-### Save an SGD-only preference
+### Currency default and saved preference
+
+Both entry points report amounts in SGD unless the question explicitly asks for
+another output currency and the data supports it. This is the assignment's default
+and applies with a fresh interactive profile.
 
 In the interactive CLI, type `/currency sgd` to save the preference,
 `/currency` to see it, or `/currency default` to restore normal reporting

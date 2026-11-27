@@ -20,11 +20,14 @@ class ConversationTest(unittest.TestCase):
                 return subprocess.run(command, input="\n".join(lines) + "\n", check=True,
                                       text=True, capture_output=True, timeout=10).stdout
 
+            default = "Currency: SGD by default, with other currencies on request."
+            self.assertIn(default, chat("/currency", "/quit"))
+            self.assertFalse(profile.exists())
             self.assertIn("Saved currency preference: SGD only.", chat("/currency sgd", "/quit"))
             self.assertEqual(json.loads(profile.read_text()), {"currency": "SGD"})
             self.assertEqual(chat("/currency", "/reset", "/currency").count("Currency: SGD only."), 2)
             chat("/currency default")
-            self.assertIn("Currency: report default.", chat("/currency"))
+            self.assertIn(default, chat("/currency"))
 
     @patch("run_chat.safe_answer_question")
     def test_followup_receives_clarification_and_reset_clears_it(self, answer):

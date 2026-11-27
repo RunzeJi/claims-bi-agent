@@ -13,6 +13,7 @@ from preferences import DEFAULT_PATH, load_currency, save_currency
 from run_agent import safe_answer_question
 
 HISTORY_TURNS = 6
+DEFAULT_CURRENCY = "SGD by default, with other currencies on request."
 
 
 class Conversation:
@@ -79,7 +80,7 @@ def main():
             print("\n\n".join(conversation.last_sql) or "There is no SQL for the last reply.")
             continue
         if command == "/currency":
-            print("Currency: SGD only." if conversation.sgd_only else "Currency: report default.")
+            print("Currency: SGD only." if conversation.sgd_only else f"Currency: {DEFAULT_CURRENCY}")
             continue
         if command in ("/currency sgd", "/currency default"):
             sgd_only = command.endswith("sgd")
@@ -89,7 +90,7 @@ def main():
                 print(f"Could not save currency preference: {exc}", file=sys.stderr)
                 continue
             conversation.sgd_only = sgd_only
-            print("Saved currency preference: SGD only." if sgd_only else "Saved currency preference: report default.")
+            print("Saved currency preference: SGD only." if sgd_only else f"Saved currency preference: {DEFAULT_CURRENCY}")
             continue
         if command.startswith("/currency "):
             print("Use /currency, /currency sgd, or /currency default.")

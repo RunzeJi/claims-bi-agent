@@ -12,7 +12,14 @@ def months_before(month_start: date, count: int) -> date:
 def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
     month = as_of.replace(day=1)
     quarter = as_of.replace(month=((as_of.month - 1) // 3) * 3 + 1, day=1)
-    catalog = {
+    claim_amount_columns = "claim_amount_sgd" if sgd_only else "currency_rate, claim_amt, claim_amount_sgd, grand_total"
+    drug_columns = "claim_id, drug_id, qty" if sgd_only else "claim_id, drug_id, qty, cost (line-level local currency)"
+    currency_rule = (
+        "Report monetary results only in SGD. " if sgd_only else
+        "Amounts default to SGD unless the user explicitly requests another output currency. "
+        "Local currency amounts are only comparable within a currency. "
+    )
+    return {
         "reference_date": as_of.isoformat(),
         "time_windows_start_inclusive_end_exclusive": {
             "all_known_visits_end": (as_of + timedelta(days=1)).isoformat(),
@@ -24,15 +31,15 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
         "tables": {
             "claim": (
                 "One row per claim, latest load. Columns: claim_id, provider_id, doctor_id (normalized BIGINT), "
-                "visit_date DATE, approved_on, rejected_on, voided_on, status, currency_code, currency_rate, "
-                "claim_amt, claim_amount_sgd, grand_total, visit_type, loaded_at, provider_name, "
+                "visit_date DATE, approved_on, rejected_on, voided_on, status, currency_code, "
+                f"{claim_amount_columns}, visit_type, loaded_at, provider_name, "
                 "provider_country, provider_type, doctor_specialty. Use its populated dimension labels."
             ),
             "provider": "provider_id, name, type BIGINT, type_description, country_code, region.",
             "doctor": "doctor_id, name, specialty, specialty_description.",
             "claim_diagnosis": "claim_id, icd_id. One row per unique pair, may have many diagnoses per claim.",
             "ref_icd": "icd_id, icd_code, descr. Link via claim_diagnosis.icd_id.",
-            "claim_drug": "claim_id, drug_id, qty, cost (line-level local currency). Many lines per claim.",
+            "claim_drug": f"{drug_columns}. Many lines per claim.",
             "drug": "drug_id, name, type.",
             "lookup": "type, value, descr. Filter type before joining codes; types include VISIT_TYPE and DRUG_TYPE.",
         },
@@ -51,8 +58,8 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
             "Set it to true only for an explicit request for future visits. Use strftime(visit_date, '%Y-%m') for monthly buckets.",
             "Use current latest loaded version even when loaded_at is after reference_date. "
             "Historical state as of a past load timestamp is outside this reporting interface.",
-            "Revenue, claim size and billed amount mean net claim_amt. In SGD use claim_amount_sgd, already converted "
-            "per claim. Local currency amounts are only comparable within a currency. Round SGD aggregates to cents "
+            "Revenue, claim size and billed amount mean net claim amount. "
+            f"{currency_rule}In SGD use claim_amount_sgd, already converted per claim. Round SGD aggregates to cents "
             "after calculation. If missing SGD amounts could affect the result, show the missing count and caveat.",
             "For country use provider_country (SG=Singapore, MY=Malaysia, ID=Indonesia, VN=Vietnam). "
             "Retain the literal Unknown in ordinary breakdowns. You may exclude it from rankings if disclosed.",
@@ -65,15 +72,3 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
             "Drug line measures use claim_drug line grain; never sum a claim amount across duplicated join rows.",
         ],
     }
-
-    if sgd_only:
-        tables = catalog["tables"]
-        tables["claim"] = tables["claim"].replace("currency_rate, claim_amt, claim_amount_sgd, grand_total", "claim_amount_sgd")
-        tables["claim_drug"] = "claim_id, drug_id, qty. Many lines per claim."
-        catalog["currency_preference"] = "SGD only. Use claim_amount_sgd for net amounts."
-        catalog["reporting_rules"] = [
-            rule.replace("Local currency amounts are only comparable within a currency. ",
-                         "Report monetary results only in SGD. ")
-            for rule in catalog["reporting_rules"]
-        ]
-    return catalog
