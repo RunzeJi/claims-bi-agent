@@ -36,6 +36,10 @@ STATUSES = {"diagnosis_notes": "declined", "unsupported": "unanswerable"}
 RANKINGS = {"top_providers", "top_diagnoses", "top_specialty"}
 
 
+class EvaluationUnavailable(RuntimeError):
+    """The model could not execute because its provider was unavailable."""
+
+
 def expected_answers(database, as_of, cases):
     source = (ROOT / "evaluation" / "expected.sql").read_text(encoding="utf-8")
     setup, *sections = re.split(r"^-- case: (\w+)\s*$", source, flags=re.MULTILINE)
@@ -85,6 +89,13 @@ def run_case(command, as_of, name, expected, env, directory, session):
         cwd=ROOT, env={**env, "TRACE_FILE": str(trace_path)},
         capture_output=True, text=True, timeout=120, check=True,
     )
+    for line in run.stderr.splitlines():
+        if line.startswith((
+            "OpenAI connection failed:",
+            "OpenAI rejected the request:",
+            "OpenAI client configuration failed:",
+        )):
+            raise EvaluationUnavailable(line)
     answer = json.loads(run.stdout)
     status = STATUSES.get(name, "answered")
     if answer["status"] != status:
@@ -126,9 +137,12 @@ def main():
     env = dict(os.environ)
     passed = 0
     with tempfile.TemporaryDirectory() as temporary, reporting_connection() as session:
-        for name in cases:
+        for completed, name in enumerate(cases):
             try:
                 error = run_case(command, args.as_of, name, expected.get(name), env, Path(temporary), session)
+            except EvaluationUnavailable as exc:
+                print(f"Evaluation stopped after {completed} completed cases. {exc}", flush=True)
+                raise SystemExit(2) from exc
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
                 error = f"{type(exc).__name__}: {str(exc)[:250]}"
             if error:

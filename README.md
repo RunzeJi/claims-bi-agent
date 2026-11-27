@@ -1,12 +1,12 @@
 # Claims BI Agent
 
 A command-line agent that answers insurance reporting questions with DuckDB results,
-the SQL used to obtain them, and the reporting assumptions. The model runs locally.
+the SQL used to obtain them, and the reporting assumptions. The model runs through the OpenAI Responses API.
 
 ## Run from a clean checkout
 
-Requirements are Python 3.12, a recent [Ollama installation](https://ollama.com/download),
-and the supplied `claims.duckdb`. The first model pull is about 2.5 GB.
+Requirements are Python 3.12, an OpenAI API key with model access, and the supplied
+`claims.duckdb`.
 
 ```sh
 python3.12 -m venv .venv
@@ -16,18 +16,18 @@ cp .env.example .env
 ```
 
 Place the supplied database at `./claims.duckdb` or set `CLAIMS_DB` in `.env` to
-its absolute path. In a separate terminal, start `ollama serve` if Ollama is
-not already running. Then run:
+its absolute path. Supply `OPENAI_API_KEY` via the environment or the ignored
+`.env` file. Then run:
 
 ```sh
-ollama pull qwen3:4b
 python run_agent.py --question 'How many approved claims were there last month?' --as-of 2026-11-30
 python run_sql.py --sql 'SELECT count(*) AS n FROM drug'
 ```
 
-The default local endpoint uses no credentials. To use another compatible Ollama
-endpoint or native tool-calling model, set `OLLAMA_URL` and `OLLAMA_MODEL` in
-`.env` or export them. Exported environment variables take precedence. The
+The default is the GPT-4.1 mini snapshot in `.env.example`. Set `OPENAI_MODEL`
+to select a different Responses API model with function calling, and
+`OPENAI_BASE_URL` if your environment uses a compatible endpoint.
+Exported environment variables take precedence. The
 reference date is required and controls reporting windows. Set `TRACE_FILE` to
 capture tool calls and results as JSON Lines. The two commands write one JSON
 object to stdout.
@@ -44,12 +44,14 @@ python -m unittest discover -s tests -v
 python evaluate.py --db ./claims.duckdb --as-of 2026-11-30
 ```
 
-The contract check and full evaluation need the running model. The unit tests
-create their own database and do not need Ollama. The evaluator runs the real
+The contract check and full evaluation make live API calls. The unit tests
+create their own database and do not need API access. The evaluator runs the real
 agent command, compares results with [hand-written DuckDB SQL](evaluation/expected.sql)
 or an expected status, and replays the SQL the agent returned. It prints
 per-question outcomes, overwrites `eval_summary.json`, and exits nonzero
-if a case fails. Use `--only` for a targeted rerun.
+if a case fails. An API availability, credential, or billing failure stops
+the run with exit code 2 before a summary is written. Use `--only` for a
+targeted rerun.
 
-The supplied dataset, model weights, environment file and local traces are
+The supplied dataset, environment file and local traces are
 ignored by Git.

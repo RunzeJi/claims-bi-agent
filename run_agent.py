@@ -7,10 +7,9 @@ import re
 from contextlib import ExitStack
 from datetime import date
 from time import monotonic
-from urllib.error import URLError
-from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
+from openai import APIConnectionError, APIStatusError, OpenAI, OpenAIError
 
 from catalogue import get_catalog
 from contract import log, to_json, trace
@@ -34,10 +33,14 @@ Never respond with free text instead of using final_answer."""
 def tool(name, description, properties, required):
     return {
         "type": "function",
-        "function": {
-            "name": name,
-            "description": description,
-            "parameters": {"type": "object", "properties": properties, "required": required},
+        "name": name,
+        "description": description,
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": False,
         },
     }
 
@@ -64,22 +67,6 @@ def response(status, answer, evidence=(), assumptions=()):
         "sql": [sql for sql, _ in evidence],
         "assumptions": list(assumptions),
     }
-
-
-def chat(messages, timeout):
-    url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-    model = os.environ.get("OLLAMA_MODEL", "qwen3:4b")
-    body = json.dumps({
-        "model": model,
-        "messages": messages,
-        "tools": TOOLS,
-        "stream": False,
-        "think": False,
-        "options": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 512},
-    }).encode()
-    request = Request(url + "/api/chat", body, {"Content-Type": "application/json"})
-    with urlopen(request, timeout=timeout) as reply:
-        return json.load(reply)["message"]
 
 
 def finish(args, evidence):
@@ -109,37 +96,35 @@ def finish(args, evidence):
 
 def answer_question(question: str, as_of: str) -> dict:
     reference = date.fromisoformat(as_of)
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
+    model = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini-2025-04-14")
+    inputs = [{"role": "user", "content": question}]
+    options = {"temperature": 0} if model.startswith("gpt-4.1") else {}
     evidence = {}
     deadline = monotonic() + 108
     with ExitStack() as stack:
+        client = stack.enter_context(OpenAI(max_retries=0))
         session = None
         for _ in range(8):
             remaining = deadline - monotonic()
             if remaining < 8:
                 break
-            message = chat(messages, timeout=min(remaining - 5, 60))
-            calls = message.get("tool_calls") or []
-            messages.append(message)
-            if not calls:
-                messages.append({"role": "user", "content": "Use a declared tool. Finish via final_answer."})
-                continue
-
-            final = None
-            for call in calls:
-                function = call.get("function", {})
-                name = function.get("name", "")
-                args = function.get("arguments", {})
+            turn = client.responses.create(
+                model=model, instructions=SYSTEM, input=inputs, tools=TOOLS,
+                tool_choice="required", parallel_tool_calls=False, store=False,
+                max_output_tokens=1200, timeout=min(remaining - 5, 60), **options,
+            )
+            inputs.extend(turn.output)
+            for call in turn.output:
+                if call.type != "function_call":
+                    continue
+                name = call.name
+                args = json.loads(call.arguments)
                 trace("tool_call", name=name, args=args)
                 try:
-                    if not isinstance(args, dict):
-                        raise QueryError("Use an object for tool arguments.")
-                    if final is not None:
-                        raise QueryError("The final answer has already been accepted.")
                     if name == "get_catalog":
                         out = get_catalog(reference)
                     elif name == "run_sql":
-                        sql = args.get("sql")
+                        sql = args["sql"]
                         if session is None:
                             session = stack.enter_context(reporting_connection())
                         table = execute_sql(sql, session=session)
@@ -148,15 +133,14 @@ def answer_question(question: str, as_of: str) -> dict:
                         out = {"result_id": result_id, **table}
                     elif name == "final_answer":
                         final = finish(args, evidence)
-                        out = {"status": final["status"]}
+                        trace("tool_result", name=name, content={"status": final["status"]})
+                        return final
                     else:
                         raise QueryError("Use a tool from the declared tool list.")
                 except QueryError as exc:
                     out = {"error": str(exc)}
                 trace("tool_result", name=name, content=out)
-                messages.append({"role": "tool", "tool_name": name, "content": to_json(out)})
-            if final is not None:
-                return final
+                inputs.append({"type": "function_call_output", "call_id": call.call_id, "output": to_json(out)})
 
     return response("unanswerable", "I could not verify an answer within the query budget.")
 
@@ -169,9 +153,15 @@ def main():
     args = parser.parse_args()
     try:
         result = answer_question(args.question, args.as_of)
-    except (TimeoutError, URLError) as exc:
-        log("Model endpoint unavailable or timed out:", type(exc).__name__)
+    except APIConnectionError as exc:
+        log("OpenAI connection failed:", type(exc).__name__)
         result = response("unanswerable", "The reporting model is unavailable or timed out.")
+    except APIStatusError as exc:
+        log("OpenAI rejected the request:", exc.status_code, exc.code)
+        result = response("unanswerable", "The reporting model could not run. Check the execution log.")
+    except OpenAIError as exc:
+        log("OpenAI client configuration failed:", type(exc).__name__)
+        result = response("unanswerable", "The reporting model is not configured. Check the execution log.")
     except Exception as exc:
         log("Report failed:", type(exc).__name__, str(exc)[:180])
         result = response("unanswerable", "The report could not be completed. Check the execution log.")

@@ -51,10 +51,11 @@ track accuracy, refusal behavior and latency.
 
 ## Models and AI usage
 
-The runtime uses Qwen3 4B served through Ollama. It is small enough to run
-locally and supports native tool calling. The prompt specifies tool use and
-reporting conventions, and the model receives schema and date context through
-the catalogue. Temperature is zero, with thinking disabled. The evaluation
-uses deterministic comparisons without a model judge. Codex helped inspect
-the data, design and implement the system, write the reference queries and
-tests, and run verification.
+The runtime uses GPT-4.1 mini through the OpenAI Responses API for native
+function calling and low latency. It uses strict function schemas, sequential
+tool calls, temperature zero and a bounded conversation kept by the CLI.
+The API is called with response storage disabled. The question, safe schema and
+SQL results used by the agent are included in the model conversation.
+The evaluation uses deterministic comparisons without a model judge.
+Codex helped inspect the data, design and implement the system, write the
+reference queries and tests, and run verification.

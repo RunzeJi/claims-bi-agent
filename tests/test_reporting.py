@@ -9,8 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import duckdb
+import httpx2
+from openai import OpenAI
 
 from catalogue import get_catalog
+from run_agent import answer_question
 from sql_tool import QueryError, execute_sql, reporting_connection
 
 
@@ -81,6 +84,44 @@ class ReportingTest(unittest.TestCase):
             env={**os.environ, "CLAIMS_DB": self.path}, capture_output=True, check=True, text=True,
         )
         self.assertIs(json.loads(run.stdout)["ok"], False)
+
+    def test_responses_api_tool_round_trip(self):
+        trace = Path(self.directory.name, "fake-provider-trace.jsonl")
+        calls = iter([
+            ("get_catalog", {}),
+            ("run_sql", {"sql": "SELECT count(*) AS drugs FROM drug"}),
+            ("final_answer", {
+                "status": "answered", "answer": "Number of drugs.",
+                "result_ids": [1], "assumptions": ["Counted rows in the drug table."],
+            }),
+        ])
+        received = []
+
+        def respond(request):
+            body = json.loads(request.content)
+            received.append(body)
+            name, args = next(calls)
+            return httpx2.Response(200, json={"output": [{
+                "type": "function_call", "call_id": f"call_{len(received)}",
+                "name": name, "arguments": json.dumps(args),
+            }]})
+
+        with (
+            patch.dict(os.environ, CLAIMS_DB=self.path, TRACE_FILE=str(trace)),
+            patch("run_agent.OpenAI", return_value=OpenAI(
+                api_key="test-only", base_url="https://example.invalid/v1",
+                http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
+            )),
+        ):
+            answer = answer_question("How many drugs are in the drug table?", "2027-02-18")
+        self.assertEqual(answer["status"], "answered")
+        self.assertEqual(answer["tables"], [{"columns": ["drugs"], "rows": [(1,)]}])
+        self.assertEqual(answer["sql"], ["SELECT count(*) AS drugs FROM drug"])
+        self.assertTrue(all(body["store"] is False for body in received))
+        self.assertEqual(received[1]["input"][-1]["call_id"], "call_1")
+        self.assertEqual(received[2]["input"][-1]["call_id"], "call_2")
+        events = [json.loads(line) for line in trace.read_text().splitlines()]
+        self.assertEqual([event["type"] for event in events], ["tool_call", "tool_result"] * 3)
 
     def test_valid_cte_and_scalar_functions(self):
         with patch.dict(os.environ, CLAIMS_DB=self.path):
