@@ -16,8 +16,9 @@ class ConversationTest(unittest.TestCase):
             command = [sys.executable, "run_chat.py", "--as-of", "2026-11-30",
                        "--preferences-file", str(profile)]
 
-            def chat(*lines):
-                return subprocess.run(command, input="\n".join(lines) + "\n", check=True,
+            def chat(*lines, enabled=True):
+                args = command + (["--enable-currency-preferences"] if enabled else [])
+                return subprocess.run(args, input="\n".join(lines) + "\n", check=True,
                                       text=True, capture_output=True, timeout=10).stdout
 
             default = "Currency: SGD by default, with other currencies on request."
@@ -26,6 +27,10 @@ class ConversationTest(unittest.TestCase):
             self.assertIn("Saved currency preference: SGD only.", chat("/currency sgd", "/quit"))
             self.assertEqual(json.loads(profile.read_text()), {"currency": "SGD"})
             self.assertEqual(chat("/currency", "/reset", "/currency").count("Currency: SGD only."), 2)
+            disabled = chat("/currency", "/currency default", enabled=False)
+            self.assertIn(default, disabled)
+            self.assertIn("Saved currency preferences are disabled", disabled)
+            self.assertEqual(json.loads(profile.read_text()), {"currency": "SGD"})
             chat("/currency default")
             self.assertIn(default, chat("/currency"))
 

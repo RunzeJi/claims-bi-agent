@@ -48,17 +48,19 @@ def main():
     load_dotenv()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", required=True, type=date.fromisoformat)
+    parser.add_argument("--enable-currency-preferences", action="store_true",
+                        help="Opt in to loading and saving the local currency preference.")
     parser.add_argument("--preferences-file", type=Path, default=DEFAULT_PATH)
     args = parser.parse_args()
-    path = args.preferences_file.expanduser()
+    path = args.preferences_file.expanduser() if args.enable_currency_preferences else None
     try:
-        sgd_only = load_currency(path)
+        sgd_only = load_currency(path) if path is not None else False
     except (OSError, ValueError) as exc:
         parser.error(f"Could not load preferences: {exc}")
     conversation = Conversation(args.as_of.isoformat(), sgd_only=sgd_only)
     interactive = sys.stdin.isatty()
     if interactive:
-        print(f"Claims BI reporting through {conversation.as_of}. /currency shows the saved setting. /sql shows the last query. /reset starts over. /quit exits.")
+        print(f"Claims BI reporting through {conversation.as_of}. /currency shows the reporting currency. /sql shows the last query. /reset starts over. /quit exits.")
 
     while True:
         try:
@@ -81,6 +83,9 @@ def main():
             continue
         if command == "/currency":
             print("Currency: SGD only." if conversation.sgd_only else f"Currency: {DEFAULT_CURRENCY}")
+            continue
+        if command.startswith("/currency ") and path is None:
+            print("Saved currency preferences are disabled for this session.")
             continue
         if command in ("/currency sgd", "/currency default"):
             sgd_only = command.endswith("sgd")

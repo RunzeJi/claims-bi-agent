@@ -55,9 +55,11 @@ conversation, or `/quit` to exit. Tool traces are written only when
 
 Both entry points report amounts in SGD unless the question explicitly asks for
 another output currency and the data supports it. This is the assignment's default
-and applies with a fresh interactive profile.
+and applies in the standalone CLI, evaluation, and default interactive sessions.
+Those modes do not read or write saved currency preferences.
 
-In the interactive CLI, type `/currency sgd` to save the preference,
+To try the separate preference prototype, start the interactive CLI with
+`--enable-currency-preferences`. Then type `/currency sgd` to save the preference,
 `/currency` to see it, or `/currency default` to restore normal reporting
 behavior. SGD-only amounts use the already converted net amount per claim.
 The prototype hides unconverted claim amounts, exchange rates, and drug
