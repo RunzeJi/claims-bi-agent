@@ -14,7 +14,7 @@ from openai import OpenAI
 
 from catalogue import get_catalog
 from run_agent import answer_question
-from sql_tool import QueryError, execute_sql, reporting_connection
+from sql_tool import QueryError, execute_sql, reporting_connection, with_visit_cutoff
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +43,8 @@ class ReportingTest(unittest.TestCase):
                     (1, 1, '2', '2027-01-12', '2027-01-13', NULL, '2027-01-15', 'MYR', 4, 80, 88, 'O', '2027-01-16'),
                     (2, 1, ' 002 ', '2027-01-01', '2027-01-02', '2027-01-02', NULL, 'MYR', 4, 100, 110, 'O', '2027-01-03'),
                     (3, 9, 'missing', '2027-01-31', '2027-02-01', NULL, NULL, 'SGD', 1, 60, 66, 'O', '2027-02-02'),
-                    (4, 1, '2', '2027-02-01', '2027-02-01', NULL, NULL, 'SGD', 1, 50, 55, 'O', '2027-02-02')
+                    (4, 1, '2', '2027-02-01', '2027-02-01', NULL, NULL, 'SGD', 1, 50, 55, 'O', '2027-02-02'),
+                    (5, 1, '2', '2027-02-19', '2027-02-19', NULL, NULL, 'SGD', 1, 90, 95, 'O', '2027-02-20')
             """)
 
     def test_changed_reference_date_and_reconciled_grouping(self):
@@ -62,6 +63,27 @@ class ReportingTest(unittest.TestCase):
                 "SELECT count(*) FROM claim_diagnosis WHERE claim_id = 2", session=session,
             )
             self.assertEqual(diagnostic["rows"], [(2,)])
+
+    def test_cutoff_applies_before_joins_and_aggregation(self):
+        as_of = date(2027, 2, 18)
+        sql = """
+            WITH totals AS (
+                SELECT provider_country, sum(claim_amount_sgd) AS amount
+                FROM claim c LEFT JOIN provider p ON p.provider_id = c.provider_id
+                WHERE status = 'approved'
+                GROUP BY 1
+            )
+            SELECT provider_country, amount FROM totals ORDER BY 1
+        """
+        with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
+            scoped = with_visit_cutoff(sql, as_of)
+            self.assertEqual(execute_sql(scoped, session=session)["rows"], [("MY", 75.0), ("Unknown", 60.0)])
+            future = with_visit_cutoff(sql, as_of, include_future_visits=True)
+            self.assertEqual(execute_sql(future, session=session)["rows"], [("MY", 165.0), ("Unknown", 60.0)])
+            nested = "SELECT (SELECT count(*) FROM claim WHERE status = 'approved') AS count"
+            self.assertEqual(execute_sql(with_visit_cutoff(nested, as_of), session=session)["rows"], [(3,)])
+            unrelated = "SELECT count(*) FROM drug"
+            self.assertEqual(with_visit_cutoff(unrelated, as_of), unrelated)
 
     def test_sensitive_projection_and_shared_sql_cli(self):
         with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
@@ -89,7 +111,7 @@ class ReportingTest(unittest.TestCase):
         trace = Path(self.directory.name, "fake-provider-trace.jsonl")
         calls = iter([
             ("get_catalog", {}),
-            ("run_sql", {"sql": "SELECT count(*) AS drugs FROM drug"}),
+            ("run_sql", {"sql": "SELECT count(*) AS drugs FROM drug", "include_future_visits": False}),
             ("final_answer", {
                 "status": "answered", "answer": "Number of drugs.",
                 "result_ids": [1], "assumptions": ["Counted rows in the drug table."],

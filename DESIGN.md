@@ -24,8 +24,11 @@ groups. Drug lines retain their original grain.
 to reconstruct what staff knew on that date, and whether a rejection report
 tracks rejection events or currently rejected claims. I used the latest loaded
 version available in the file, and treat the reference date as the visit cutoff
-and calendar anchor. The default rejection report counts currently rejected
-claims by visit date. Event-date reporting requires an explicit request. I
+and calendar anchor. The SQL tool compiles the visit cutoff into the claim
+relation before joins and aggregation, even for questions without a time
+window. The returned SQL includes the cutoff for replay. Requests about
+future-dated visits can explicitly opt in. The default rejection report
+counts currently rejected claims by visit date. Event-date reporting requires an explicit request. I
 would also confirm how to resolve ties in load timestamps, how to attribute a
 primary diagnosis, and how to report amounts when exchange rates are missing.
 A nonpositive or nonfinite rate yields an unavailable SGD amount and the

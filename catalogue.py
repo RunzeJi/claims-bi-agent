@@ -36,13 +36,19 @@ def get_catalog(as_of: date) -> dict:
             "drug": "drug_id, name, type.",
             "lookup": "type, value, descr. Filter type before joining codes; types include VISIT_TYPE and DRUG_TYPE.",
         },
+        "coverage_limits": [
+            "No diagnosis-note text is available. ICD reference descriptions are standard descriptions of codes.",
+            "This is a claims activity dataset. It has no policies, renewals, coverage periods, member IDs, "
+            "or member eligibility. Provider IDs identify medical providers only.",
+        ],
         "reporting_rules": [
             "For counts, averages and amounts over claims, default to claim.status = 'approved'. Visits = approved claims.",
             "Approved means approved_on present and voided_on absent, including when rejected_on is also present. "
             "Rejected status means rejected_on present, approved_on absent and voided_on absent. "
             "Use visit_date for calendar windows, including rejected claims, unless asked for an event date explicitly.",
-            "Use explicit DATE bounds derived from reference_date. By default exclude future visit_date. "
-            "Use strftime(visit_date, '%Y-%m') for monthly buckets.",
+            "Use explicit DATE bounds derived from reference_date for calendar windows. The SQL tool automatically "
+            "excludes future visit dates from every claim query unless include_future_visits is true. "
+            "Set it to true only for an explicit request for future visits. Use strftime(visit_date, '%Y-%m') for monthly buckets.",
             "Use current latest loaded version even when loaded_at is after reference_date. "
             "Historical state as of a past load timestamp is outside this reporting interface.",
             "Revenue, claim size and billed amount mean net claim_amt. In SGD use claim_amount_sgd, already converted "

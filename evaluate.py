@@ -110,9 +110,9 @@ def run_case(command, as_of, name, expected, env, directory, session):
     if len(tables) != 1 or len(sql) != 1 or not same_rows(tables[0]["rows"], expected, name in RANKINGS):
         return f"expected {expected!r}, got {tables!r}"[:600]
     traces = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
-    calls = [event.get("args", {}).get("sql") for event in traces
-             if event["type"] == "tool_call" and event["name"] == "run_sql"]
-    if sql[0] not in calls:
+    executed = [event["content"].get("sql") for event in traces
+                if event["type"] == "tool_result" and event["name"] == "run_sql"]
+    if sql[0] not in executed:
         return "returned SQL is absent from the execution trace"
     replay = json.loads(to_json(execute_sql(sql[0], session=session)))
     if replay != tables[0]:

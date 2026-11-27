@@ -2,6 +2,7 @@
 
 import threading
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -34,7 +35,7 @@ class QueryError(ValueError):
     """A safe, user-facing reason why a query could not run."""
 
 
-def validate_query(sql: str) -> set[str]:
+def parse_and_validate(sql: str) -> tuple[exp.Expression, set[str]]:
     if not isinstance(sql, str) or not 0 < len(sql) <= 12_000:
         raise QueryError("Provide one SQL query of at most 12,000 characters.")
     try:
@@ -68,7 +69,30 @@ def validate_query(sql: str) -> set[str]:
                 tables.add(source.name.casefold())
     except SqlglotError as exc:
         raise QueryError("Could not validate the query's table references.") from exc
-    return tables
+    return statement, tables
+
+
+def with_visit_cutoff(sql: str, as_of: date, *, include_future_visits: bool = False) -> str:
+    """Compile the default visit cutoff into replayable SQL before any aggregation."""
+    statement, tables = parse_and_validate(sql)
+    if include_future_visits or "claim" not in tables:
+        return sql
+
+    # A nonrecursive CTE can read the physical table of the same name. Putting
+    # it first gives later CTEs, subqueries and joins the same filtered relation.
+    if any(cte.alias.casefold() == "claim" for cte in statement.find_all(exp.CTE)):
+        raise QueryError("The name claim is reserved. Rename your common table expression.")
+    cutoff = sqlglot.parse_one(
+        f"WITH claim AS (SELECT * FROM claim WHERE visit_date <= DATE '{as_of.isoformat()}') "
+        "SELECT * FROM claim",
+        read="duckdb",
+    ).args["with_"]
+    existing = statement.args.get("with_")
+    if existing is None:
+        statement.set("with_", cutoff)
+    else:
+        existing.set("expressions", cutoff.expressions + existing.expressions)
+    return statement.sql(dialect="duckdb")
 
 
 @contextmanager
@@ -104,7 +128,7 @@ def reporting_connection():
 
 def execute_sql(sql: str, session=None) -> dict:
     """Return columns and rows for one guarded statement."""
-    tables = validate_query(sql)
+    _, tables = parse_and_validate(sql)
     if session is None:
         with reporting_connection() as session:
             return _execute(sql, tables, session)
