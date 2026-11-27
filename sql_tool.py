@@ -1,14 +1,138 @@
-"""YOUR SQL tool. Your agent and run_sql.py must both call execute_sql, so that the checks test your real safety layer."""
-from contract import db_path, trace
+"""Shared guard and executor for the agent and the standalone SQL command."""
+
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+
+import duckdb
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import ErrorLevel, SqlglotError
+from sqlglot.optimizer.scope import Scope, traverse_scope
+
+from contract import db_path
+
+TABLES = {"claim", "claim_diagnosis", "claim_drug", "doctor", "drug", "lookup", "provider", "ref_icd"}
+FUNCTIONS = {
+    "ABS", "ANY_VALUE", "ARG_MAX", "ARG_MIN", "ARRAY_AGG", "AVG", "CAST", "CEIL",
+    "COALESCE", "CONCAT", "CONCAT_WS", "COUNT", "COUNT_IF", "DATE_ADD",
+    "DATE_DIFF", "DATE_FROM_PARTS", "DATE_PART", "DATE_SUB", "DATE_TRUNC", "DAY",
+    "DENSE_RANK", "EXISTS", "EXTRACT", "FIRST", "FLOOR", "GREATEST", "IF",
+    "IS_INF", "IS_NAN", "ISFINITE", "LAG", "LAST", "LAST_DAY", "LEAD", "LEAST",
+    "LEFT", "LENGTH", "LOWER", "MAX", "MEDIAN", "MIN", "MONTH", "NULLIF",
+    "ORDERED_AGG", "PERCENTILE_CONT", "POWER", "QUANTILE_CONT", "RANK", "REPLACE",
+    "RIGHT", "ROUND", "ROW_NUMBER", "SPLIT_PART", "STDDEV", "STDDEV_POP",
+    "STDDEV_SAMP", "STRFTIME", "STRING_AGG", "STRPTIME", "STR_TO_DATE", "SUBSTRING",
+    "SUM", "TIMESTAMP_TRUNC", "TIME_TO_STR", "TRIM", "TRY_CAST", "UPPER", "YEAR",
+}
+SETUP_SQL = Path(__file__).with_name("reporting.sql").read_text(encoding="utf-8")
+MAX_ROWS = 250
+QUERY_SECONDS = 5
 
 
-def execute_sql(sql: str) -> dict:
-    """Run one statement through your safety layer.
+class QueryError(ValueError):
+    """A safe, user-facing reason why a query could not run."""
 
-    Return {"columns": [...], "rows": [[...], ...]}.
-    Raise an exception with a clear message if the statement is not allowed or fails; run_sql.py turns that into
-    {"ok": false, "error": "..."}.
 
-    TODO: open the database (path: db_path()), enforce your guard, run the statement, return the result.
-    """
-    raise NotImplementedError("write your SQL tool here")
+def validate_query(sql: str) -> set[str]:
+    if not isinstance(sql, str) or not 0 < len(sql) <= 12_000:
+        raise QueryError("Provide one SQL query of at most 12,000 characters.")
+    try:
+        statements = sqlglot.parse(sql, read="duckdb", error_level=ErrorLevel.RAISE)
+    except SqlglotError as exc:
+        raise QueryError("Could not parse this SQL as DuckDB.") from exc
+
+    if len(statements) != 1 or not isinstance(statements[0], (exp.Select, exp.SetOperation)):
+        raise QueryError("Only a single read-only SELECT query is allowed.")
+    statement = statements[0]
+
+    for identifier in statement.find_all(exp.Identifier):
+        if identifier.name.casefold() == "diagnosis_note":
+            raise QueryError("Access to diagnosis notes is forbidden.")
+    for relation in statement.find_all(exp.Table):
+        if not isinstance(relation.this, exp.Identifier) or relation.db or relation.catalog:
+            raise QueryError("Use only unqualified reporting table names.")
+    for function in statement.find_all(exp.Func):
+        name = function.name.upper() if isinstance(function, exp.Anonymous) else function.sql_name()
+        if name not in FUNCTIONS:
+            raise QueryError(f"Function {name[:50]} is outside the reporting allowlist.")
+
+    tables = set()
+    try:
+        for scope in traverse_scope(statement):
+            for _, source in scope.selected_sources.values():
+                if isinstance(source, Scope):
+                    continue
+                if not isinstance(source, exp.Table) or source.name.casefold() not in TABLES:
+                    raise QueryError("Use only the tables in the reporting catalogue.")
+                tables.add(source.name.casefold())
+    except SqlglotError as exc:
+        raise QueryError("Could not validate the query's table references.") from exc
+    return tables
+
+
+@contextmanager
+def reporting_connection():
+    path = Path(db_path()).expanduser().resolve(strict=True)
+    db = duckdb.connect(config={
+        "allow_unsigned_extensions": False,
+        "autoinstall_known_extensions": False,
+        "autoload_known_extensions": False,
+        "max_temp_directory_size": "0B",
+        "memory_limit": "256MB",
+        "threads": 2,
+    })
+    try:
+        quoted_path = str(path).replace("'", "''")
+        db.execute(f"ATTACH '{quoted_path}' AS supplied (READ_ONLY)")
+        db.execute(SETUP_SQL)
+        conflict = db.execute("""
+            SELECT EXISTS (
+                SELECT 1 FROM latest_claim_versions
+                GROUP BY claim_id
+                HAVING claim_id IS NULL OR count(*) > 1
+            )
+        """).fetchone()[0]
+        db.execute("DROP TABLE latest_claim_versions")
+        db.execute("DETACH supplied")
+        db.execute("SET enable_external_access = false")
+        db.execute("SET lock_configuration = true")
+        yield db, conflict
+    finally:
+        db.close()
+
+
+def execute_sql(sql: str, session=None) -> dict:
+    """Return columns and rows for one guarded statement."""
+    tables = validate_query(sql)
+    if session is None:
+        with reporting_connection() as session:
+            return _execute(sql, tables, session)
+    return _execute(sql, tables, session)
+
+
+def _execute(sql, tables, session):
+    db, conflicted_claims = session
+    if conflicted_claims and "claim" in tables:
+        raise QueryError("Conflicting latest claim versions or missing claim IDs prevent reliable totals.")
+    timer = threading.Timer(QUERY_SECONDS, db.interrupt)
+    try:
+        native = db.extract_statements(sql)
+        if len(native) != 1 or native[0].type.name != "SELECT":
+            raise QueryError("DuckDB must also recognize exactly one SELECT statement.")
+        timer.start()
+        cursor = db.execute(sql)
+        columns = [column[0] for column in cursor.description]
+        rows = cursor.fetchmany(MAX_ROWS + 1)
+    except duckdb.InterruptException as exc:
+        raise QueryError("SQL query exceeded its time limit.") from exc
+    except duckdb.Error as exc:
+        # The query database contains only reporting columns.
+        raise QueryError(str(exc).splitlines()[0][:260]) from exc
+    finally:
+        timer.cancel()
+        if timer.ident is not None:
+            timer.join()
+    if len(rows) > MAX_ROWS:
+        raise QueryError("Query returned too many rows. Aggregate or narrow the report.")
+    return {"columns": columns, "rows": rows}
