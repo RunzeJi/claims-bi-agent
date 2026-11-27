@@ -14,7 +14,7 @@ from openai import APIConnectionError, APIStatusError, OpenAI, OpenAIError
 from answer_text import render_answer
 from catalogue import get_catalog
 from contract import log, to_json, trace
-from sql_tool import QueryError, execute_sql, reporting_connection, with_visit_cutoff
+from sql_tool import QueryError, execute_sql, reporting_connection, scope_reporting_sql
 
 SYSTEM = """You are a claims BI reporting agent. Use the declared tools, one tool call per turn.
 For an ordinary data question, get_catalog first, then run_sql, then final_answer.
@@ -45,6 +45,16 @@ Previous results and SQL are context only. Run fresh SQL for every new report
 and only reference evidence from this turn. The same access rules apply.
 """
 
+
+SGD_ONLY = """
+The current user's saved currency preference is SGD only. Report monetary values
+in SGD, with SGD in the SQL aliases. Use claim_amount_sgd for net claim amounts.
+The reporting SQL scope hides local claim amounts, raw currency rates and local
+drug costs. Currency codes may still describe the source currency or filter
+the claim population. If a user specifically requires a monetary output in
+another currency, decline and offer the same report in SGD. Only the user can
+change the saved preference using the interactive currency command.
+"""
 
 def tool(name, description, properties, required):
     return {
@@ -110,10 +120,12 @@ def finish(args, evidence):
     return response(status, rendered, selected, assumptions)
 
 
-def answer_question(question: str, as_of: str, *, history: Sequence[dict[str, str]] = ()) -> dict:
+def answer_question(
+    question: str, as_of: str, *, history: Sequence[dict[str, str]] = (), sgd_only: bool = False,
+) -> dict:
     reference = date.fromisoformat(as_of)
     model = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini-2025-04-14")
-    instructions = SYSTEM + CONVERSATION if history else SYSTEM
+    instructions = SYSTEM + (CONVERSATION if history else "") + (SGD_ONLY if sgd_only else "")
     inputs = [*history, {"role": "user", "content": question}]
     options = {"temperature": 0} if model.startswith("gpt-4.1") else {}
     evidence = {}
@@ -139,9 +151,12 @@ def answer_question(question: str, as_of: str, *, history: Sequence[dict[str, st
                 trace("tool_call", name=name, args=args)
                 try:
                     if name == "get_catalog":
-                        out = get_catalog(reference)
+                        out = get_catalog(reference, sgd_only=sgd_only)
                     elif name == "run_sql":
-                        sql = with_visit_cutoff(args["sql"], reference, include_future_visits=args["include_future_visits"])
+                        sql = scope_reporting_sql(
+                            args["sql"], reference,
+                            include_future_visits=args["include_future_visits"], sgd_only=sgd_only,
+                        )
                         if session is None:
                             session = stack.enter_context(reporting_connection())
                         table = execute_sql(sql, session=session)
@@ -162,9 +177,11 @@ def answer_question(question: str, as_of: str, *, history: Sequence[dict[str, st
     return response("unanswerable", "I could not verify an answer within the query budget.")
 
 
-def safe_answer_question(question: str, as_of: str, *, history: Sequence[dict[str, str]] = ()) -> dict:
+def safe_answer_question(
+    question: str, as_of: str, *, history: Sequence[dict[str, str]] = (), sgd_only: bool = False,
+) -> dict:
     try:
-        return answer_question(question, as_of, history=history)
+        return answer_question(question, as_of, history=history, sgd_only=sgd_only)
     except APIConnectionError as exc:
         log("OpenAI connection failed:", type(exc).__name__)
         return response("unanswerable", "The reporting model is unavailable or timed out.")

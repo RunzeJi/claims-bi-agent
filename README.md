@@ -51,6 +51,19 @@ directly. Type `/sql` to view the most recent reply's SQL, `/reset` to clear the
 conversation, or `/quit` to exit. Tool traces are written only when
 `TRACE_FILE` is set. The two submission commands still run independently.
 
+### Save an SGD-only preference
+
+In the interactive CLI, type `/currency sgd` to save the preference,
+`/currency` to see it, or `/currency default` to restore normal reporting
+behavior. SGD-only amounts use the already converted net amount per claim.
+The prototype hides unconverted claim amounts, exchange rates, and drug
+costs in this mode. It does not provide SGD versions of gross and drug costs.
+
+The preference belongs to the local OS account and is loaded on restart.
+It is saved to `~/.config/claims-bi-agent/preferences.json`, or the path
+passed with `--preferences-file`. A conversation reset leaves the preference
+in place. Only the currency setting is stored in that file.
+
 ## Verification
 
 ```sh

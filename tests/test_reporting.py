@@ -14,7 +14,7 @@ from openai import OpenAI
 
 from catalogue import get_catalog
 from run_agent import answer_question
-from sql_tool import QueryError, execute_sql, reporting_connection, with_visit_cutoff
+from sql_tool import QueryError, execute_sql, reporting_connection, scope_reporting_sql
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,14 +76,27 @@ class ReportingTest(unittest.TestCase):
             SELECT provider_country, amount FROM totals ORDER BY 1
         """
         with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
-            scoped = with_visit_cutoff(sql, as_of)
+            scoped = scope_reporting_sql(sql, as_of)
             self.assertEqual(execute_sql(scoped, session=session)["rows"], [("MY", 75.0), ("Unknown", 60.0)])
-            future = with_visit_cutoff(sql, as_of, include_future_visits=True)
+            future = scope_reporting_sql(sql, as_of, include_future_visits=True)
             self.assertEqual(execute_sql(future, session=session)["rows"], [("MY", 165.0), ("Unknown", 60.0)])
             nested = "SELECT (SELECT count(*) FROM claim WHERE status = 'approved') AS count"
-            self.assertEqual(execute_sql(with_visit_cutoff(nested, as_of), session=session)["rows"], [(3,)])
+            self.assertEqual(execute_sql(scope_reporting_sql(nested, as_of), session=session)["rows"], [(3,)])
             unrelated = "SELECT count(*) FROM drug"
-            self.assertEqual(with_visit_cutoff(unrelated, as_of), unrelated)
+            self.assertEqual(scope_reporting_sql(unrelated, as_of), unrelated)
+
+    def test_sgd_mode_keeps_converted_net_and_hides_local_amounts(self):
+        date_anchor = date(2027, 2, 18)
+        with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
+            def query(sql):
+                return execute_sql(scope_reporting_sql(sql, date_anchor, sgd_only=True), session=session)
+
+            converted = query("SELECT sum(claim_amount_sgd) FROM claim WHERE status = 'approved'")
+            self.assertEqual(converted["rows"], [(135.0,)])
+            self.assertNotIn("claim_amt", query("SELECT * FROM claim LIMIT 1")["columns"])
+            for sql in ("SELECT sum(claim_amt) FROM claim", "SELECT sum(cost) FROM claim_drug"):
+                with self.subTest(sql=sql), self.assertRaises(QueryError):
+                    query(sql)
 
     def test_sensitive_projection_and_shared_sql_cli(self):
         with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:

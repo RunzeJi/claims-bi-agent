@@ -72,26 +72,32 @@ def parse_and_validate(sql: str) -> tuple[exp.Expression, set[str]]:
     return statement, tables
 
 
-def with_visit_cutoff(sql: str, as_of: date, *, include_future_visits: bool = False) -> str:
-    """Compile the default visit cutoff into replayable SQL before any aggregation."""
+def scope_reporting_sql(
+    sql: str, as_of: date, *, include_future_visits: bool = False, sgd_only: bool = False,
+) -> str:
+    """Apply date and currency projections before aggregation, in replayable SQL."""
     statement, tables = parse_and_validate(sql)
-    if include_future_visits or "claim" not in tables:
+    views = {}
+    if "claim" in tables and (not include_future_visits or sgd_only):
+        columns = "* EXCLUDE (claim_amt, grand_total, currency_rate)" if sgd_only else "*"
+        where = "" if include_future_visits else f" WHERE visit_date <= DATE '{as_of.isoformat()}'"
+        views["claim"] = f"SELECT {columns} FROM claim{where}"
+    if sgd_only and "claim_drug" in tables:
+        views["claim_drug"] = "SELECT claim_id, drug_id, qty FROM claim_drug"
+    if not views:
         return sql
 
-    # A nonrecursive CTE can read the physical table of the same name. Putting
-    # it first gives later CTEs, subqueries and joins the same filtered relation.
-    if any(cte.alias.casefold() == "claim" for cte in statement.find_all(exp.CTE)):
-        raise QueryError("The name claim is reserved. Rename your common table expression.")
-    cutoff = sqlglot.parse_one(
-        f"WITH claim AS (SELECT * FROM claim WHERE visit_date <= DATE '{as_of.isoformat()}') "
-        "SELECT * FROM claim",
-        read="duckdb",
-    ).args["with_"]
+    # A nonrecursive CTE can read the physical table of the same name. Later
+    # queries and CTEs see the scoped projection instead of the raw table.
+    if any(cte.alias.casefold() in views for cte in statement.find_all(exp.CTE)):
+        raise QueryError("Rename any common table expression that shares a reporting table name.")
+    bindings = ", ".join(f"{name} AS ({query})" for name, query in views.items())
+    scope = sqlglot.parse_one(f"WITH {bindings} SELECT 1", read="duckdb").args["with_"]
     existing = statement.args.get("with_")
     if existing is None:
-        statement.set("with_", cutoff)
+        statement.set("with_", scope)
     else:
-        existing.set("expressions", cutoff.expressions + existing.expressions)
+        existing.set("expressions", scope.expressions + existing.expressions)
     return statement.sql(dialect="duckdb")
 
 

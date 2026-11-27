@@ -1,11 +1,31 @@
 import json
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from run_chat import HISTORY_TURNS, Conversation
 
 
 class ConversationTest(unittest.TestCase):
+    def test_saved_currency_survives_restart_and_reset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "user" / "preferences.json"
+            command = [sys.executable, "run_chat.py", "--as-of", "2026-11-30",
+                       "--preferences-file", str(profile)]
+
+            def chat(*lines):
+                return subprocess.run(command, input="\n".join(lines) + "\n", check=True,
+                                      text=True, capture_output=True, timeout=10).stdout
+
+            self.assertIn("Saved currency preference: SGD only.", chat("/currency sgd", "/quit"))
+            self.assertEqual(json.loads(profile.read_text()), {"currency": "SGD"})
+            self.assertEqual(chat("/currency", "/reset", "/currency").count("Currency: SGD only."), 2)
+            chat("/currency default")
+            self.assertIn("Currency: report default.", chat("/currency"))
+
     @patch("run_chat.safe_answer_question")
     def test_followup_receives_clarification_and_reset_clears_it(self, answer):
         answer.side_effect = [

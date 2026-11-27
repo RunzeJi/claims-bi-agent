@@ -9,10 +9,10 @@ def months_before(month_start: date, count: int) -> date:
     return date(year, month + 1, 1)
 
 
-def get_catalog(as_of: date) -> dict:
+def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
     month = as_of.replace(day=1)
     quarter = as_of.replace(month=((as_of.month - 1) // 3) * 3 + 1, day=1)
-    return {
+    catalog = {
         "reference_date": as_of.isoformat(),
         "time_windows_start_inclusive_end_exclusive": {
             "all_known_visits_end": (as_of + timedelta(days=1)).isoformat(),
@@ -65,3 +65,15 @@ def get_catalog(as_of: date) -> dict:
             "Drug line measures use claim_drug line grain; never sum a claim amount across duplicated join rows.",
         ],
     }
+
+    if sgd_only:
+        tables = catalog["tables"]
+        tables["claim"] = tables["claim"].replace("currency_rate, claim_amt, claim_amount_sgd, grand_total", "claim_amount_sgd")
+        tables["claim_drug"] = "claim_id, drug_id, qty. Many lines per claim."
+        catalog["currency_preference"] = "SGD only. Use claim_amount_sgd for net amounts."
+        catalog["reporting_rules"] = [
+            rule.replace("Local currency amounts are only comparable within a currency. ",
+                         "Report monetary results only in SGD. ")
+            for rule in catalog["reporting_rules"]
+        ]
+    return catalog
