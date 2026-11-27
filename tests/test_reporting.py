@@ -1,0 +1,96 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+import duckdb
+
+from catalogue import get_catalog
+from sql_tool import QueryError, execute_sql, reporting_connection
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ReportingTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+        cls.path = str(Path(cls.directory.name, "fixture.duckdb"))
+        with duckdb.connect(cls.path) as db:
+            db.execute((ROOT / "schema.sql").read_text())
+            db.execute("""
+                INSERT INTO provider VALUES (1, 'Test clinic', 1, 'MY', 'N');
+                INSERT INTO doctor VALUES (2, 'Test doctor', '10');
+                INSERT INTO lookup VALUES
+                    ('PROVIDER_TYPE', '001', 'GP'), ('PROVIDER_TYPE', '001', 'GP'),
+                    ('SPECIALTY', '10', 'General Practice');
+                INSERT INTO drug VALUES (1, 'Example drug', 'test');
+                INSERT INTO claim_diagnosis VALUES (1, 7, 'synthetic fixture text'),
+                    (2, 7, 'synthetic fixture text'), (2, 7, 'synthetic fixture text'),
+                    (2, 8, 'synthetic fixture text');
+                INSERT INTO claim VALUES
+                    (1, 1, '2', '2027-01-12', '2027-01-13', NULL, NULL, 'MYR', 4, 80, 88, 'O', '2027-01-13'),
+                    (1, 1, '2', '2027-01-12', '2027-01-13', NULL, '2027-01-15', 'MYR', 4, 80, 88, 'O', '2027-01-16'),
+                    (2, 1, ' 002 ', '2027-01-01', '2027-01-02', '2027-01-02', NULL, 'MYR', 4, 100, 110, 'O', '2027-01-03'),
+                    (3, 9, 'missing', '2027-01-31', '2027-02-01', NULL, NULL, 'SGD', 1, 60, 66, 'O', '2027-02-02'),
+                    (4, 1, '2', '2027-02-01', '2027-02-01', NULL, NULL, 'SGD', 1, 50, 55, 'O', '2027-02-02')
+            """)
+
+    def test_changed_reference_date_and_reconciled_grouping(self):
+        catalog = get_catalog(date(2027, 2, 18))
+        start, end = catalog["time_windows_start_inclusive_end_exclusive"]["last_month"]
+        self.assertEqual((start, end), ("2027-01-01", "2027-02-01"))
+        with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
+            result = execute_sql(f"""
+                SELECT provider_country, doctor_specialty, count(*), sum(claim_amount_sgd)
+                FROM claim
+                WHERE status = 'approved' AND visit_date >= DATE '{start}' AND visit_date < DATE '{end}'
+                GROUP BY 1, 2 ORDER BY 1, 2
+            """, session=session)
+            self.assertEqual(result["rows"], [("MY", "General Practice", 1, 25.0), ("Unknown", "Unknown", 1, 60.0)])
+            diagnostic = execute_sql(
+                "SELECT count(*) FROM claim_diagnosis WHERE claim_id = 2", session=session,
+            )
+            self.assertEqual(diagnostic["rows"], [(2,)])
+
+    def test_sensitive_projection_and_shared_sql_cli(self):
+        with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
+            self.assertEqual(
+                execute_sql("SELECT * FROM claim_diagnosis", session=session)["columns"],
+                ["claim_id", "icd_id"],
+            )
+            for sql in (
+                'SELECT "DIAGNOSIS_NOTE" FROM claim_diagnosis',
+                "DELETE FROM drug",
+                "SELECT 1; SELECT 2",
+                "SELECT * FROM information_schema.tables",
+                "SELECT * FROM supplied.main.claim_diagnosis",
+                "SELECT * FROM read_csv('missing.csv')",
+            ):
+                with self.subTest(sql=sql), self.assertRaises(QueryError):
+                    execute_sql(sql, session=session)
+        run = subprocess.run(
+            [sys.executable, "run_sql.py", "--sql", "DELETE FROM drug"], cwd=ROOT,
+            env={**os.environ, "CLAIMS_DB": self.path}, capture_output=True, check=True, text=True,
+        )
+        self.assertIs(json.loads(run.stdout)["ok"], False)
+
+    def test_valid_cte_and_scalar_functions(self):
+        with patch.dict(os.environ, CLAIMS_DB=self.path):
+            table = execute_sql("""
+                WITH selected AS (
+                    SELECT CASE WHEN count(*) > 0 THEN 1 ELSE 0 END AS present FROM drug
+                ) SELECT present FROM selected
+            """)
+        self.assertEqual(table["rows"], [(1,)])
+
+
+if __name__ == "__main__":
+    unittest.main()

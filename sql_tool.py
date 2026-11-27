@@ -14,12 +14,12 @@ from contract import db_path
 
 TABLES = {"claim", "claim_diagnosis", "claim_drug", "doctor", "drug", "lookup", "provider", "ref_icd"}
 FUNCTIONS = {
-    "ABS", "ANY_VALUE", "ARG_MAX", "ARG_MIN", "ARRAY_AGG", "AVG", "CAST", "CEIL",
+    "ABS", "AND", "ANY_VALUE", "ARG_MAX", "ARG_MIN", "ARRAY_AGG", "AVG", "CASE", "CAST", "CEIL",
     "COALESCE", "CONCAT", "CONCAT_WS", "COUNT", "COUNT_IF", "DATE_ADD",
     "DATE_DIFF", "DATE_FROM_PARTS", "DATE_PART", "DATE_SUB", "DATE_TRUNC", "DAY",
     "DENSE_RANK", "EXISTS", "EXTRACT", "FIRST", "FLOOR", "GREATEST", "IF",
     "IS_INF", "IS_NAN", "ISFINITE", "LAG", "LAST", "LAST_DAY", "LEAD", "LEAST",
-    "LEFT", "LENGTH", "LOWER", "MAX", "MEDIAN", "MIN", "MONTH", "NULLIF",
+    "LEFT", "LENGTH", "LOWER", "MAX", "MEDIAN", "MIN", "MONTH", "NULLIF", "OR",
     "ORDERED_AGG", "PERCENTILE_CONT", "POWER", "QUANTILE_CONT", "RANK", "REPLACE",
     "RIGHT", "ROUND", "ROW_NUMBER", "SPLIT_PART", "STDDEV", "STDDEV_POP",
     "STDDEV_SAMP", "STRFTIME", "STRING_AGG", "STRPTIME", "STR_TO_DATE", "SUBSTRING",

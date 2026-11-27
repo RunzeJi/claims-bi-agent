@@ -1,0 +1,60 @@
+# Claims BI Agent design
+
+**Agent loop.** The CLI sends the question to a model with three tools. The
+catalogue returns the reporting schema, table grains, conventions and explicit
+date windows calculated from the request's reference date. The SQL tool runs
+a guarded DuckDB query and returns table data with an evidence ID. The final
+tool chooses a response status and references successful evidence IDs. The
+program attaches the original statements and result rows from those IDs, and
+renders scalar results directly from the returned value. Tool errors go back
+to the model for correction. The run has a turn limit and a time budget.
+
+**Reporting data.** Trusted initialization opens the supplied database
+read-only and builds an in-memory reporting schema. Each claim uses its latest
+load before any status or visit window is applied. Identical versions collapse.
+Conflicting latest versions stop claim queries rather than silently picking one.
+The claim table supplies the lifecycle status, row-level net SGD amount,
+and normalized provider and doctor labels. Status precedence is voided,
+approved, rejected, pending. Provider and doctor lookups preserve unmatched
+claims as Unknown and prevent dimension fan-out. Diagnosis associations are
+deduplicated by claim and ICD ID. One claim can contribute to several diagnosis
+groups. Drug lines retain their original grain.
+
+**Assumptions to confirm.** I would ask whether the reference date is meant
+to reconstruct what staff knew on that date, and whether a rejection report
+tracks rejection events or currently rejected claims. I used the latest loaded
+version available in the file, and treat the reference date as the visit cutoff
+and calendar anchor. The default rejection report counts currently rejected
+claims by visit date. Event-date reporting requires an explicit request. I
+would also confirm how to resolve ties in load timestamps, how to attribute a
+primary diagnosis, and how to report amounts when exchange rates are missing.
+A nonpositive or nonfinite rate yields an unavailable SGD amount and the
+catalogue instructs the agent to surface that gap when it affects an answer.
+
+**SQL boundary.** The agent and standalone command share the same executor.
+It accepts a single parsed SELECT or set operation and limits relations and
+functions to the reporting allowlist. DuckDB also checks statement type. The
+supplied catalog is detached before executing user SQL and external access is
+then disabled. The in-memory diagnostic table physically omits notes. The
+executor rejects oversized results and interrupts long queries. For production,
+I would run queries in isolated workers with enforced wall-clock and resource
+limits and add a serialized response-size cap.
+
+**Evaluation and next week.** The evaluation runs the actual CLI and compares
+its status and result values with independent SQL against the supplied raw
+database. It also verifies that the returned SQL appears in the trace and
+reproduces the result. A small fixture exercises a different reference date,
+voided revisions, repeated diagnosis links, currency conversion and unmapped
+groups. I would next add a data-owner-reviewed set of business questions,
+more fixtures for ambiguous state and time windows, and model comparisons that
+track accuracy, refusal behavior and latency.
+
+## Models and AI usage
+
+The runtime uses Qwen3 4B served through Ollama. It is small enough to run
+locally and supports native tool calling. The prompt specifies tool use and
+reporting conventions, and the model receives schema and date context through
+the catalogue. Temperature is zero, with thinking disabled. The evaluation
+uses deterministic comparisons without a model judge. Codex helped inspect
+the data, design and implement the system, write the reference queries and
+tests, and run verification.
