@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-import re
 from contextlib import ExitStack
 from datetime import date
 from time import monotonic
@@ -11,6 +10,7 @@ from time import monotonic
 from dotenv import load_dotenv
 from openai import APIConnectionError, APIStatusError, OpenAI, OpenAIError
 
+from answer_text import render_answer
 from catalogue import get_catalog
 from contract import log, to_json, trace
 from sql_tool import QueryError, execute_sql, reporting_connection, with_visit_cutoff
@@ -29,8 +29,9 @@ or relabel a different entity, including when you can compute a superficially si
 Ask a short clarification if the metric or intended population is materially ambiguous
 and no convention resolves it.
 For answered responses, final_answer must reference the successful SQL result IDs.
-Put every figure in SQL result rows. In final_answer provide a short description of
-what the results measure without digits or numerical claims. Mention applicable business
+Put every figure in SQL result rows. Use descriptive SQL column aliases naming each metric
+and its currency when relevant. For answered results the program renders the verified rows
+directly for the reader. Use an empty answer string for answered. Mention applicable business
 assumptions (date, status, currency, excluded groups or overlapping diagnoses) explicitly.
 Never respond with free text instead of using final_answer."""
 
@@ -61,7 +62,7 @@ TOOLS = [
     }, ["sql", "include_future_visits"]),
     tool("final_answer", "Finish with an answer status, assumptions and verified SQL evidence IDs.", {
         "status": {"type": "string", "enum": ["answered", "clarify", "declined", "unanswerable"]},
-        "answer": {"type": "string", "description": "Short description or question. For answered results omit figures."},
+        "answer": {"type": "string", "description": "An explanation or clarification for non-answers. Use an empty string when status is answered."},
         "result_ids": {"type": "array", "items": {"type": "integer"}},
         "assumptions": {"type": "array", "items": {"type": "string"}},
     }, ["status", "answer", "result_ids", "assumptions"]),
@@ -83,24 +84,20 @@ def finish(args, evidence):
     answer = args.get("answer")
     assumptions = args.get("assumptions", [])
     ids = args.get("result_ids", [])
-    if status not in ("answered", "clarify", "declined", "unanswerable") or not isinstance(answer, str) or not answer.strip():
-        raise QueryError("Provide a supported status and a non-empty answer.")
+    if status not in ("answered", "clarify", "declined", "unanswerable") or not isinstance(answer, str):
+        raise QueryError("Provide a supported status and an answer string.")
     if not isinstance(assumptions, list) or not all(isinstance(a, str) for a in assumptions):
         raise QueryError("Assumptions must be a list of strings.")
     if status != "answered":
+        if not answer.strip():
+            raise QueryError("Explain why the question could not be answered.")
         return response(status, answer, assumptions=assumptions)
     if not isinstance(ids, list) or not ids or any(type(i) is not int or i not in evidence for i in ids):
         raise QueryError("An answered report must reference existing SQL result IDs.")
 
     selected = [evidence[i] for i in dict.fromkeys(ids)]
-    description = answer.strip() if not re.search(r"\d", answer) else "The query results are shown in the table."
-    rows = selected[0][1]["rows"]
-    if not any(table["rows"] for _, table in selected):
-        description = "No rows matched the report criteria."
-    elif len(selected) == 1 and len(rows) == 1 and len(rows[0]) == 1:
-        value = rows[0][0]
-        description += f" Result: {value}." if value is not None else " The result is unavailable for these filters."
-    return response(status, description, selected, assumptions)
+    rendered = render_answer([table for _, table in selected])
+    return response(status, rendered, selected, assumptions)
 
 
 def answer_question(question: str, as_of: str) -> dict:

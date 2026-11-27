@@ -6,7 +6,7 @@ date windows calculated from the request's reference date. The SQL tool runs
 a guarded DuckDB query and returns table data with an evidence ID. The final
 tool chooses a response status and references successful evidence IDs. The
 program attaches the original statements and result rows from those IDs, and
-renders scalar results directly from the returned value. Tool errors go back
+renders the visible answer directly from the verified result tables. Tool errors go back
 to the model for correction. The run has a turn limit and a time budget.
 
 **Reporting data.** Trusted initialization opens the supplied database
@@ -45,8 +45,8 @@ limits and add a serialized response-size cap.
 
 **Evaluation and next week.** The evaluation runs the actual CLI and compares
 its status and result values with independent SQL against the supplied raw
-database. It also verifies that the returned SQL appears in the trace and
-reproduces the result. A small fixture exercises a different reference date,
+database. It verifies that the returned SQL appears in the trace and reproduces the result,
+then separately scores the labels and values the reader sees in the answer text. A small fixture exercises a different reference date,
 voided revisions, repeated diagnosis links, currency conversion and unmapped
 groups. I would next add a data-owner-reviewed set of business questions,
 more fixtures for ambiguous state and time windows, and model comparisons that

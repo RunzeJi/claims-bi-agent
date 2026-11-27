@@ -137,6 +137,7 @@ class ReportingTest(unittest.TestCase):
         ):
             answer = answer_question("How many drugs are in the drug table?", "2027-02-18")
         self.assertEqual(answer["status"], "answered")
+        self.assertEqual(answer["answer"], "Drugs: 1.")
         self.assertEqual(answer["tables"], [{"columns": ["drugs"], "rows": [(1,)]}])
         self.assertEqual(answer["sql"], ["SELECT count(*) AS drugs FROM drug"])
         self.assertTrue(all(body["store"] is False for body in received))

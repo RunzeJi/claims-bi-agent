@@ -47,11 +47,14 @@ python evaluate.py --db ./claims.duckdb --as-of 2026-11-30
 The contract check and full evaluation make live API calls. The unit tests
 create their own database and do not need API access. The evaluator runs the real
 agent command, compares results with [hand-written DuckDB SQL](evaluation/expected.sql)
-or an expected status, and replays the SQL the agent returned. It prints
-per-question outcomes, overwrites `eval_summary.json`, and exits nonzero
+or an expected status, and replays the SQL the agent returned. It also parses the
+user-facing answer and grades the visible numbers, labels, and non-answer explanations.
+It prints per-question outcomes, writes `eval_summary.json` and
+`evaluation/results.json`, and exits nonzero
 if a case fails. An API availability, credential, or billing failure stops
 the run with exit code 2 before a summary is written. Use `--only` for a
-targeted rerun.
+targeted rerun. See the [evaluation protocol](evaluation/PROTOCOL.md)
+for the grading scope and proposed production acceptance criteria.
 
 The supplied dataset, environment file and local traces are
 ignored by Git.
