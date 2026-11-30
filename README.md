@@ -75,21 +75,40 @@ in place. Only the currency setting is stored in that file.
 ```sh
 python check_contract.py --db ./claims.duckdb
 python -m unittest discover -s tests -v
-python evaluate.py --db ./claims.duckdb --as-of 2026-11-30
 ```
 
-The contract check and full evaluation make live API calls. The unit tests
-create their own database and do not need API access. The evaluator runs the real
-agent command, compares results with [hand-written DuckDB SQL](evaluation/expected.sql)
-or an expected status, and replays the SQL the agent returned. It also parses the
-user-facing answer and grades the visible numbers, labels, and non-answer explanations.
-It prints per-question outcomes, writes `eval_summary.json` and
-`evaluation/results.json`, and exits nonzero
-if a case fails. An API availability, credential, or billing failure stops
-the run with exit code 2 before a summary is written. Use `--only` for a
-targeted rerun. See the [evaluation protocol](evaluation/PROTOCOL.md)
-for the grading scope and proposed production acceptance criteria. The short
-[evaluation summary](evaluation/PROTOCOL.md#evaluation-summary) includes representative responses.
+The contract check calls the model. The unit tests create their own database
+and run without API access.
+
+### Reproduce the evaluation
+
+The recorded run passed **40/40 development cases** on the supplied synthetic
+database. Cases cover numerical reports, missing data, clarification, and
+refusal. For example, the last-month count matched the reference at 1,775
+approved claims. The agent asked for a definition of unusual claims before
+querying. See the [short evaluation summary](evaluation/PROTOCOL.md#evaluation-summary).
+
+1. Complete the setup above. Place the supplied database at `./claims.duckdb`
+   and supply `OPENAI_API_KEY`. Use the default `OPENAI_MODEL` from
+   `.env.example` to match the recorded run.
+2. From the project root, run the evaluation. Pass a different database path
+   with `--db` if needed.
+
+   ```sh
+   python evaluate.py --db ./claims.duckdb --as-of 2026-11-30
+   ```
+
+3. Check the terminal for each question's result. The run writes
+   [`eval_summary.json`](eval_summary.json) and
+   [`evaluation/results.json`](evaluation/results.json). A failed case
+   makes the command exit nonzero. An API availability, credential, or
+   billing failure stops the run with exit code 2 before writing a new summary.
+
+The runner sends live requests through the actual Agent command. It compares
+returned data and user-visible answers with [independent DuckDB SQL](evaluation/expected.sql)
+and expected behaviors, then replays the returned SQL. Use `--only` plus one or
+more case names for a targeted rerun. See the [evaluation protocol](evaluation/PROTOCOL.md)
+for the grading scope and proposed production acceptance criteria.
 
 The supplied dataset, environment file and local traces are
 ignored by Git.
