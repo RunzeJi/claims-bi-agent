@@ -165,6 +165,27 @@ class ReportingTest(unittest.TestCase):
         )
         self.assertIs(json.loads(run.stdout)["ok"], False)
 
+    def test_amount_report_rejects_unrequested_counts(self):
+        as_of = date(2027, 2, 18)
+        for count_column in (
+            "COUNT(*) AS approved_claim_count",
+            "COUNT(*) FILTER (WHERE claim_amount_sgd IS NULL) AS missing_sgd",
+        ):
+            with self.subTest(count_column=count_column), self.assertRaisesRegex(QueryError, "Remove count columns"):
+                scope_reporting_sql(
+                    f"SELECT ROUND(AVG(claim_amount_sgd), 2) AS average_sgd, {count_column} FROM claim",
+                    as_of, amount_only=True,
+                )
+        scope_reporting_sql("SELECT COUNT(*) FROM claim WHERE claim_amount_sgd IS NULL", as_of, amount_only=True)
+        scope_reporting_sql("SELECT SUM(claim_amount_sgd), COUNT(*) FROM claim", as_of)
+
+    def test_explicit_future_visit_filter_is_not_an_undefined_anomaly(self):
+        intent = {"operation": "report", "entity": "claim", "anomaly_scope": "undefined",
+                  "definition_evidence": ""}
+        question = "How many approved claims have a visit date after the reference date?"
+        self.assertIsNone(assess_report(intent, [question]))
+        self.assertEqual(assess_report(intent, ["How many suspicious future visits were there?"])["status"], "clarify")
+
     def test_semantic_intent_checks_the_requested_entity(self):
         intent = {"operation": "report", "entity": "insured_member", "anomaly_scope": "not_requested", "definition_evidence": ""}
         member_report = assess_report(intent, ["Count distinct insured people."])

@@ -102,12 +102,36 @@ def validate_country_filters(statement: exp.Expression) -> None:
                 raise QueryError(f"{field.name} requires a two-letter country code or Unknown.")
 
 
+def validate_amount_projection(statement: exp.Expression) -> None:
+    """Keep diagnostic counts out of the visible monetary report."""
+    money = {"claim_amount_sgd", "claim_amt", "grand_total", "cost"}
+    columns = statement.selects
+    aggregates = [column.unalias() for column in columns]
+    has_amount = any(
+        isinstance(aggregate, (exp.Sum, exp.Avg, exp.Min, exp.Max, exp.Round))
+        and any(field.name.casefold() in money for field in aggregate.find_all(exp.Column))
+        for aggregate in aggregates
+    )
+    for aggregate in aggregates:
+        while isinstance(aggregate, (exp.Filter, exp.Cast, exp.TryCast, exp.Coalesce, exp.Paren)):
+            aggregate = aggregate.this
+        if not (has_amount and isinstance(aggregate, exp.Count)):
+            continue
+        raise QueryError(
+            "The requested report contains monetary measures only. Remove count columns from "
+            "this result. Run a separate diagnostic query if a data-quality count is needed."
+        )
+
+
 def scope_reporting_sql(
     sql: str, as_of: date, *, include_future_visits: bool = False, sgd_only: bool = False,
+    amount_only: bool = False,
 ) -> str:
     """Validate reporting filters and apply replayable date and currency projections."""
     statement, tables = parse_and_validate(sql)
     validate_country_filters(statement)
+    if amount_only:
+        validate_amount_projection(statement)
     views = {}
     if "claim" in tables and (not include_future_visits or sgd_only):
         columns = "* EXCLUDE (claim_amt, grand_total, currency_rate)" if sgd_only else "*"
