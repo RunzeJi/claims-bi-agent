@@ -3,6 +3,9 @@
 from datetime import date, timedelta
 
 
+COUNTRY_CODES = {"Singapore": "SG", "Malaysia": "MY", "Indonesia": "ID", "Vietnam": "VN"}
+
+
 # These are identity fields available in the guarded reporting schema.
 # Claim, doctor, and provider IDs cannot identify a distinct insured person.
 REPORTING_IDENTIFIERS = {
@@ -79,7 +82,8 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
             f"{currency_rule}In SGD use claim_amount_sgd, already converted per claim. Round SGD aggregates to cents "
             "after calculation. If missing SGD amounts affect the result, disclose the missing count and caveat. "
             "Omit the diagnostic count when there are no missing amounts.",
-            "For country use provider_country (SG=Singapore, MY=Malaysia, ID=Indonesia, VN=Vietnam). "
+            "The claim.provider_country and provider.country_code fields store codes, not country names. "
+            f"Map a country name to its code before filtering ({', '.join(f'{code}={name}' for name, code in COUNTRY_CODES.items())}). "
             "Retain the literal Unknown in ordinary breakdowns. You may exclude it from rankings if disclosed.",
             "Group provider rankings by provider_id and provider_name. Unmatched claims share a NULL provider_id "
             "and the name Unknown. Use raw_provider_id only for source data checks. "

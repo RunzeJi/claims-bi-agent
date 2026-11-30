@@ -11,6 +11,7 @@ from sqlglot import exp
 from sqlglot.errors import ErrorLevel, SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
+from catalogue import COUNTRY_CODES
 from contract import db_path
 
 TABLES = {"claim", "claim_diagnosis", "claim_drug", "doctor", "drug", "lookup", "provider", "ref_icd"}
@@ -29,6 +30,8 @@ FUNCTIONS = {
 SETUP_SQL = Path(__file__).with_name("reporting.sql").read_text(encoding="utf-8")
 MAX_ROWS = 250
 QUERY_SECONDS = 5
+COUNTRY_COLUMNS = {"provider_country", "country_code"}
+COUNTRY_CODE_LOOKUP = {name.casefold(): code for name, code in COUNTRY_CODES.items()}
 
 
 class QueryError(ValueError):
@@ -72,11 +75,39 @@ def parse_and_validate(sql: str) -> tuple[exp.Expression, set[str]]:
     return statement, tables
 
 
+def validate_country_filters(statement: exp.Expression) -> None:
+    """Catch literal country-name filters on fields that store country codes."""
+    for condition in statement.find_all(exp.EQ, exp.NEQ, exp.In, exp.Like, exp.ILike):
+        if isinstance(condition, exp.In):
+            pairs = [(condition.this, value) for value in condition.expressions]
+        else:
+            pairs = [(condition.this, condition.expression), (condition.expression, condition.this)]
+
+        for field, value in pairs:
+            while isinstance(field, (exp.Paren, exp.Lower, exp.Upper, exp.Trim)):
+                field = field.this
+            if not isinstance(field, exp.Column) or field.name.casefold() not in COUNTRY_COLUMNS:
+                continue
+            if not isinstance(value, exp.Literal) or not value.is_string:
+                continue
+            literal = value.this.strip()
+            is_pattern = isinstance(condition, (exp.Like, exp.ILike))
+            name = literal.strip("%_") if is_pattern else literal
+            code = COUNTRY_CODE_LOOKUP.get(name.casefold())
+            if code:
+                raise QueryError(f"{field.name} stores country codes. Use {code} for {name}.")
+            if literal.casefold() == "unknown" or (is_pattern and any(c in literal for c in "%_")):
+                continue
+            if len(literal) != 2 or not literal.isascii() or not literal.isalpha():
+                raise QueryError(f"{field.name} requires a two-letter country code or Unknown.")
+
+
 def scope_reporting_sql(
     sql: str, as_of: date, *, include_future_visits: bool = False, sgd_only: bool = False,
 ) -> str:
-    """Apply date and currency projections before aggregation, in replayable SQL."""
+    """Validate reporting filters and apply replayable date and currency projections."""
     statement, tables = parse_and_validate(sql)
+    validate_country_filters(statement)
     views = {}
     if "claim" in tables and (not include_future_visits or sgd_only):
         columns = "* EXCLUDE (claim_amt, grand_total, currency_rate)" if sgd_only else "*"

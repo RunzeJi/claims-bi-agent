@@ -37,7 +37,9 @@ catalogue instructs the agent to surface that gap when it affects an answer.
 
 **SQL boundary.** The agent and standalone command share the same executor.
 It accepts a single parsed SELECT or set operation and limits relations and
-functions to the reporting allowlist. DuckDB also checks statement type. The
+functions to the reporting allowlist. DuckDB also checks statement type.
+The agent rejects literal country names on code fields and provides a
+correction before executing SQL. The
 supplied catalog is detached before executing user SQL and external access is
 then disabled. The in-memory diagnostic table physically omits notes. The
 executor rejects oversized results and interrupts long queries. For production,

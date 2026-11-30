@@ -123,6 +123,26 @@ class ReportingTest(unittest.TestCase):
             self.assertIn((9,), raw["rows"])
             self.assertIn((10,), raw["rows"])
 
+    def test_country_code_filters_reject_names_and_allow_codes(self):
+        anchor = date(2027, 2, 18)
+        bad_filters = (
+            ("provider_country = 'Singapore'", "SG"),
+            ("'Malaysia' <> claim.provider_country", "MY"),
+            ("LOWER(provider_country) IN ('sg', 'indonesia')", "ID"),
+            ("provider_country ILIKE '%Vietnam%'", "VN"),
+        )
+        for predicate, code in bad_filters:
+            with self.subTest(predicate=predicate), self.assertRaisesRegex(QueryError, f"Use {code}"):
+                scope_reporting_sql(f"SELECT count(*) FROM claim WHERE {predicate}", anchor)
+        with self.assertRaisesRegex(QueryError, "Use SG"):
+            scope_reporting_sql("SELECT count(*) FROM provider p WHERE p.country_code = 'Singapore'", anchor)
+        with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
+            query = scope_reporting_sql(
+                "SELECT count(*) FROM claim WHERE provider_country IN ('MY', 'Unknown')", anchor,
+            )
+            self.assertEqual(execute_sql(query, session=session)["rows"], [(4,)])
+        scope_reporting_sql("SELECT * FROM claim WHERE provider_name = 'Singapore Clinic'", anchor)
+
     def test_sensitive_projection_and_shared_sql_cli(self):
         with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
             self.assertEqual(

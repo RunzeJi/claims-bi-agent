@@ -31,6 +31,7 @@ visit type, status, or threshold. Copy the specific criterion verbatim from the 
 without paraphrasing it, when supplied. Honor the catalogue's decision if a request cannot be queried.
 For a supported report, run_sql and then final_answer.
 You may retry a failed SQL query using its error. Use DuckDB and only catalogue tables.
+Translate country names to catalogue codes before filtering country-code fields.
 Use the reference date from the catalogue and never use the system clock.
 Report amounts in SGD by default, unless the user explicitly requests a different
 output currency and the data supports it. A location or source-currency filter
