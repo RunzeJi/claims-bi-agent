@@ -82,7 +82,7 @@ and run without API access.
 
 ### Reproduce the evaluation
 
-The recorded run passed **40/40 development cases** on the supplied synthetic
+The recorded run passed **41/41 development cases** on the supplied synthetic
 database. Cases cover numerical reports, missing data, clarification, and
 refusal. For example, the last-month count matched the reference at 1,775
 approved claims. The agent asked for a definition of unusual claims before

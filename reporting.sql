@@ -52,7 +52,9 @@ doctors AS (
     FROM doctor
     GROUP BY doctor_id
 )
-SELECT c.* EXCLUDE (doctor_id),
+SELECT c.* EXCLUDE (doctor_id, provider_id),
+       c.provider_id AS raw_provider_id,
+       p.provider_id AS provider_id,
        try_cast(trim(c.doctor_id) AS BIGINT) AS doctor_id,
        CASE
            WHEN voided_on IS NOT NULL THEN 'voided'

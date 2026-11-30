@@ -43,7 +43,8 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
         },
         "tables": {
             "claim": (
-                "One row per claim, latest load. Columns: claim_id, provider_id, doctor_id (normalized BIGINT), "
+                "One row per claim, latest load. Columns: claim_id, provider_id (matched reporting key), "
+                "raw_provider_id, doctor_id (normalized BIGINT), "
                 "visit_date DATE, approved_on, rejected_on, voided_on, status, currency_code, "
                 f"{claim_amount_columns}, visit_type, loaded_at, provider_name, "
                 "provider_country, provider_type, doctor_specialty. Use its populated dimension labels."
@@ -76,7 +77,9 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
             "after calculation. If missing SGD amounts could affect the result, show the missing count and caveat.",
             "For country use provider_country (SG=Singapore, MY=Malaysia, ID=Indonesia, VN=Vietnam). "
             "Retain the literal Unknown in ordinary breakdowns. You may exclude it from rankings if disclosed.",
-            "Group provider rankings by provider_id as well as the name; merge unmatched providers into Unknown if shown. "
+            "Group provider rankings by provider_id and provider_name. Unmatched claims share a NULL provider_id "
+            "and the name Unknown. Use raw_provider_id only for source data checks. "
+            "Include all unmatched claims when ranking Unknown as a group. "
             "When asked for the highest named specialty, exclude Unknown and disclose that. "
             "For provider inventory use the provider table, not activity in claim.",
             "For diagnosis rankings count unique claims per icd_id (use COUNT(DISTINCT claim.claim_id)). "

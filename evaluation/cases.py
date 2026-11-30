@@ -34,6 +34,11 @@ CASES = {
         "Who are the top 10 named providers by claim amount? Return name and amount, excluding Unknown.",
         (r"name|provider", AMOUNT), ordered=True,
     ),
+    "top_provider_groups_including_unknown": Case(
+        "Rank the top 10 provider groups by total claim amount. Include all claims with no "
+        "matched provider as one group named Unknown. Return provider name and amount in SGD.",
+        (r"name|provider", AMOUNT), ordered=True,
+    ),
     "provider_types": Case(
         "How many providers do we have by type? Return type names and counts.",
         (r"type", r"provider|count"),

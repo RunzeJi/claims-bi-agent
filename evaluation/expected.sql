@@ -46,6 +46,14 @@ GROUP BY p.provider_id, p.name
 ORDER BY amount DESC, p.name
 LIMIT 10;
 
+-- case: top_provider_groups_including_unknown
+SELECT coalesce(p.name, 'Unknown') AS name, round(sum(c.claim_amt / c.currency_rate), 2) AS amount
+FROM expected_approved c
+LEFT JOIN provider p ON c.provider_id = p.provider_id
+GROUP BY p.provider_id, p.name
+ORDER BY amount DESC, name
+LIMIT 10;
+
 -- case: provider_types
 SELECT coalesce(l.descr, 'Unknown'), count(DISTINCT p.provider_id)
 FROM provider p

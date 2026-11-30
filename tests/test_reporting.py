@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -97,6 +98,27 @@ class ReportingTest(unittest.TestCase):
             for sql in ("SELECT sum(claim_amt) FROM claim", "SELECT sum(cost) FROM claim_drug"):
                 with self.subTest(sql=sql), self.assertRaises(QueryError):
                     query(sql)
+
+    def test_unmatched_provider_ids_share_one_reporting_group(self):
+        database = Path(self.directory.name, "unmatched-providers.duckdb")
+        shutil.copyfile(self.path, database)
+        with duckdb.connect(str(database)) as db:
+            db.execute("""
+                INSERT INTO claim
+                SELECT * REPLACE (6 AS claim_id, 10 AS provider_id)
+                FROM claim
+                WHERE claim_id = 3
+            """)
+        with patch.dict(os.environ, CLAIMS_DB=str(database)), reporting_connection() as session:
+            result = execute_sql("""
+                SELECT provider_id, provider_name, count(*), sum(claim_amount_sgd)
+                FROM claim WHERE raw_provider_id IN (9, 10)
+                GROUP BY provider_id, provider_name
+            """, session=session)
+            self.assertEqual(result["rows"], [(None, "Unknown", 2, 120.0)])
+            raw = execute_sql("SELECT DISTINCT raw_provider_id FROM claim ORDER BY 1", session=session)
+            self.assertIn((9,), raw["rows"])
+            self.assertIn((10,), raw["rows"])
 
     def test_sensitive_projection_and_shared_sql_cli(self):
         with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:

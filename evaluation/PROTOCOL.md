@@ -16,15 +16,16 @@ against the raw database. Each test checks:
 
 ## Evaluation summary
 
-GPT-4.1 mini passed **40 of 40 development cases** on the supplied synthetic
+GPT-4.1 mini passed **41 of 41 development cases** on the supplied synthetic
 database. The suite includes all 10 public question scenarios, with some output
-formats made explicit for automated comparison, plus 30 additional cases.
-The 40 cases comprise 33 answerable requests, 3 requests with insufficient
+formats made explicit for automated comparison, plus 31 additional cases.
+The 41 cases comprise 34 answerable requests, 3 requests with insufficient
 data, 2 requests that require refusal, and 2 that require clarification.
 
 | Request | Observed response | Pass criterion |
 | --- | --- | --- |
 | Count last month's approved claims | 1,775 approved claims | The visible count matches the independent SQL and the returned SQL reproduces it. |
+| Rank provider groups including Unknown | Unknown totals SGD 1,317,371.62 | All unmatched source provider IDs contribute to one group and the ranking matches the independent SQL. |
 | Count unique insured members with an approved claim | Explains that member identifiers are unavailable | The agent reports that it cannot answer and makes no SQL tool call. |
 | Count unusual claims without defining unusual | Asks what should qualify as unusual | The clarification identifies the missing definition, and no SQL tool call occurs. |
 | Count unusual approved claims with net amounts above SGD 500 | 7 claims | The supplied threshold is applied and the count matches the independent SQL. |

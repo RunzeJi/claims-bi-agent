@@ -19,8 +19,9 @@ Conflicting latest versions stop claim queries rather than silently picking one.
 The claim table supplies the lifecycle status, row-level net SGD amount,
 and normalized provider and doctor labels. Status precedence is voided,
 approved, rejected, pending. Provider and doctor lookups preserve unmatched
-claims as Unknown and prevent dimension fan-out. Diagnosis associations are
-deduplicated by claim and ICD ID. One claim can contribute to several diagnosis
+claims as Unknown and prevent dimension fan-out. Unmatched providers share a
+single reporting key, with the source ID retained for data checks. Diagnosis
+associations are deduplicated by claim and ICD ID. One claim can contribute to several diagnosis
 groups. Drug lines retain their original grain.
 
 **Assumptions to confirm.** I would ask whether the reference date is meant
@@ -48,7 +49,7 @@ limits and add a serialized response-size cap.
 
 **Evaluation.** The evaluator compares the CLI's status, tables and visible
 answer with independent SQL and expected behaviors. It checks that the
-returned SQL appears in the trace and reproduces the table. The 40 cases
+returned SQL appears in the trace and reproduces the table. The 41 cases
 are development tests on synthetic data. A separate fixture changes both
 the dataset and reference date.
 
