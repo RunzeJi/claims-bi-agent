@@ -1,16 +1,13 @@
 # Claims BI Agent design
 
-**Agent loop.** The CLI sends the question to a model with three tools. The
-catalogue returns the reporting schema, table grains, conventions and explicit
-date windows calculated from the request's reference date. The model declares
-the requested entity and any anomaly criterion with that call. The program
-checks whether the entity has an identifier and verifies that a supplied anomaly
-criterion comes from the user conversation before enabling SQL. The SQL tool runs
-a guarded DuckDB query and returns table data with an evidence ID. The final
-tool chooses a response status and references successful evidence IDs. The
-program attaches the original statements and result rows from those IDs, and
-renders the visible answer directly from the verified result tables. Tool errors go back
-to the model for correction. The run has a turn limit and a time budget.
+**Agent loop.** `get_catalog` supplies the reporting schema, table grains,
+business rules, and date windows before SQL can run. It also checks whether
+the requested entity has an identifier and whether an anomaly criterion
+comes from the user. The `run_sql` tool executes a guarded DuckDB query and
+returns its table with an evidence ID. The `final_answer` tool selects a
+response status and cites successful evidence IDs. The program renders
+answers from those results and attaches the executed SQL. Tool errors go
+back to the model for correction within a fixed turn and time budget.
 
 **Reporting data.** Trusted initialization opens the supplied database
 read-only and builds an in-memory reporting schema. Each claim uses its latest
@@ -66,12 +63,17 @@ behavior and latency. I would also validate the query limits under load.
 
 ## Models and AI usage
 
-The runtime uses GPT-5.6 Luna through the OpenAI Responses API for
-cost-sensitive native tool calling. It uses low reasoning effort, strict
-function schemas, sequential tool calls and a bounded conversation kept
-by the CLI.
-The API is called with response storage disabled. The question, safe schema and
-SQL results used by the agent are included in the model conversation.
-The evaluation uses deterministic comparisons without a model judge.
-Codex helped inspect the data, design and implement the system, write the
-reference queries and tests, and run verification.
+The default is GPT-5.6 Luna through the OpenAI Responses API. I chose it
+for cost-sensitive native tool calling and verified it on the 41-case
+development suite. The system prompt sets reporting defaults and instructs
+the model when to clarify, decline, or report missing data. The catalogue
+tool supplies the schema and business rules at query time.
+
+Luna uses low reasoning effort with no explicit temperature setting. The
+application uses strict tool schemas, sequential tool calls, and a bounded
+conversation. Response storage is disabled in API requests. The evaluation
+uses deterministic comparisons with hand-written SQL and expected behaviors.
+It uses no separate model judge.
+
+Codex helped inspect the data, design and implement the agent, write
+reference SQL and regression tests, and verify the results.
