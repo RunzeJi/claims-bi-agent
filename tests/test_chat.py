@@ -57,6 +57,7 @@ class ConversationTest(unittest.TestCase):
         self.assertEqual(session.last_sql, [])
         session.ask("And in Malaysia?")
         self.assertEqual(answer.call_args.kwargs["history"], [])
+        self.assertTrue(answer.call_args.kwargs["interactive"])
 
     @patch("run_chat.safe_answer_question")
     def test_memory_retains_only_recent_turns(self, answer):

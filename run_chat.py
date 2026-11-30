@@ -25,7 +25,9 @@ class Conversation:
 
     def ask(self, question: str) -> dict:
         history = [message for pair in self.turns for message in pair]
-        reply = safe_answer_question(question, self.as_of, history=history, sgd_only=self.sgd_only)
+        reply = safe_answer_question(
+            question, self.as_of, history=history, sgd_only=self.sgd_only, interactive=True,
+        )
         self.last_sql = reply["sql"]
         context = to_json({
             "status": reply["status"],

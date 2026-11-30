@@ -220,6 +220,7 @@ class ReportingTest(unittest.TestCase):
         self.assertEqual(answer["tables"], [{"columns": ["drugs"], "rows": [(1,)]}])
         self.assertEqual(answer["sql"], ["SELECT count(*) AS drugs FROM drug"])
         self.assertTrue(all(body["store"] is False for body in received))
+        self.assertNotIn("missing_context", received[0]["tools"][0]["parameters"]["properties"])
         self.assertTrue(all(body["reasoning"] == {"effort": "low"} for body in received))
         self.assertTrue(all("temperature" not in body for body in received))
         replayed = next(item for item in received[1]["input"] if item.get("type") == "reasoning")
@@ -228,6 +229,33 @@ class ReportingTest(unittest.TestCase):
         self.assertEqual(received[2]["input"][-1]["call_id"], "call_2")
         events = [json.loads(line) for line in trace.read_text().splitlines()]
         self.assertEqual([event["type"] for event in events], ["tool_call", "tool_result"] * 3)
+
+    def test_interactive_missing_context_stops_before_sql(self):
+        trace = Path(self.directory.name, "missing-context.jsonl")
+
+        def respond(request):
+            sent = json.loads(request.content)
+            catalog = next(tool for tool in sent["tools"] if tool["name"] == "get_catalog")
+            self.assertIn("missing_context", catalog["parameters"]["required"])
+            args = {"operation": "report", "entity": "claim", "anomaly_scope": "not_requested",
+                    "definition_evidence": "", "missing_context": True}
+            return httpx2.Response(200, json={"output": [{
+                "type": "function_call", "call_id": "call_1", "name": "get_catalog",
+                "arguments": json.dumps(args),
+            }]})
+
+        with (
+            patch.dict(os.environ, CLAIMS_DB=self.path, TRACE_FILE=str(trace)),
+            patch("run_agent.OpenAI", return_value=OpenAI(
+                api_key="test-only", base_url="https://example.invalid/v1",
+                http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
+            )),
+        ):
+            result = answer_question("And in Malaysia?", "2027-02-18", interactive=True)
+        self.assertEqual(result["status"], "clarify")
+        self.assertEqual(result["sql"], [])
+        events = [json.loads(line) for line in trace.read_text().splitlines()]
+        self.assertEqual([event["name"] for event in events], ["get_catalog", "get_catalog"])
 
     def test_valid_cte_and_scalar_functions(self):
         with patch.dict(os.environ, CLAIMS_DB=self.path):

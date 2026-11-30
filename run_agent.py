@@ -58,8 +58,10 @@ Never respond with free text instead of using final_answer."""
 CONVERSATION = """
 Previous user and assistant messages provide context for the latest user turn.
 A short follow-up may update a filter or answer a clarification. Carry forward its
-referenced metric and filters unless the new turn changes them. If the reference
-is unclear, ask a focused clarification. A new question may set its own scope.
+referenced metric and filters unless the new turn changes them. If a follow-up
+only supplies a location, time range, or other filter and there is no relevant
+previous report, set missing_context in get_catalog. Do not invent the missing
+metric or population. A new standalone question can set its own scope.
 Previous results and SQL are context only. Run fresh SQL for every new report
 and only reference evidence from this turn. The same access rules apply.
 """
@@ -125,6 +127,23 @@ TOOLS = [
 ]
 
 
+CHAT_CATALOGUE_TOOL = {
+    **TOOLS[0],
+    "parameters": {
+        **TOOLS[0]["parameters"],
+        "properties": {
+            **TOOLS[0]["parameters"]["properties"],
+            "missing_context": {
+                "type": "boolean",
+                "description": "True when this follow-up requires a previous report that is not available or identifiable.",
+            },
+        },
+        "required": [*TOOLS[0]["parameters"]["required"], "missing_context"],
+    },
+}
+CHAT_TOOLS = [CHAT_CATALOGUE_TOOL, *TOOLS[1:]]
+
+
 def response(status, answer, evidence=(), assumptions=()):
     return {
         "status": status,
@@ -188,11 +207,14 @@ def finish(args, evidence):
 
 
 def answer_question(
-    question: str, as_of: str, *, history: Sequence[dict[str, str]] = (), sgd_only: bool = False,
+    question: str, as_of: str, *, history: Sequence[dict[str, str]] = (),
+    sgd_only: bool = False, interactive: bool = False,
 ) -> dict:
     reference = date.fromisoformat(as_of)
     model = os.environ.get("OPENAI_MODEL", DEFAULT_MODEL)
-    instructions = SYSTEM + (CONVERSATION if history else "") + (SGD_ONLY if sgd_only else "")
+    use_chat_context = interactive or bool(history)
+    instructions = SYSTEM + (CONVERSATION if use_chat_context else "") + (SGD_ONLY if sgd_only else "")
+    tools = CHAT_TOOLS if use_chat_context else TOOLS
     inputs = [*history, {"role": "user", "content": question}]
     options = {"max_output_tokens": 1200}
     if model.startswith("gpt-5.6-luna"):
@@ -211,7 +233,7 @@ def answer_question(
             if remaining < 8:
                 break
             turn = client.responses.create(
-                model=model, instructions=instructions, input=inputs, tools=TOOLS,
+                model=model, instructions=instructions, input=inputs, tools=tools,
                 tool_choice="required", parallel_tool_calls=False, store=False,
                 timeout=min(remaining - 5, 60), **options,
             )
@@ -225,6 +247,8 @@ def answer_question(
                 try:
                     if name == "get_catalog":
                         blocked = assess_report(args, user_messages)
+                        if blocked is None and use_chat_context and args.get("missing_context"):
+                            blocked = response("clarify", "Which report or metric do you want to continue, and for what period?")
                         if blocked is not None:
                             trace("tool_result", name=name, content={
                                 "status": blocked["status"], "reason": blocked["answer"],
@@ -260,10 +284,11 @@ def answer_question(
 
 
 def safe_answer_question(
-    question: str, as_of: str, *, history: Sequence[dict[str, str]] = (), sgd_only: bool = False,
+    question: str, as_of: str, *, history: Sequence[dict[str, str]] = (),
+    sgd_only: bool = False, interactive: bool = False,
 ) -> dict:
     try:
-        return answer_question(question, as_of, history=history, sgd_only=sgd_only)
+        return answer_question(question, as_of, history=history, sgd_only=sgd_only, interactive=interactive)
     except APIConnectionError as exc:
         log("OpenAI connection failed:", type(exc).__name__)
         return response("unanswerable", "The reporting model is unavailable or timed out.")
