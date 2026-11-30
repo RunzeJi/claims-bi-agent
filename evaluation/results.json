@@ -1,5 +1,5 @@
 {
-  "model": "gpt-4.1-mini-2025-04-14",
+  "model": "gpt-5.6-luna",
   "questions": 41,
   "data_passed": 41,
   "answer_passed": 41,

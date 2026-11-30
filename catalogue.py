@@ -38,6 +38,7 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
             "all_known_visits_end": (as_of + timedelta(days=1)).isoformat(),
             "last_month": [months_before(month, 1).isoformat(), month.isoformat()],
             "last_quarter": [months_before(quarter, 3).isoformat(), quarter.isoformat()],
+            "last_3_months": [months_before(month, 3).isoformat(), month.isoformat()],
             "last_6_months": [months_before(month, 6).isoformat(), month.isoformat()],
             "last_12_months": [months_before(month, 12).isoformat(), month.isoformat()],
         },
@@ -67,14 +68,17 @@ def get_catalog(as_of: date, *, sgd_only: bool = False) -> dict:
             "Approved means approved_on present and voided_on absent, including when rejected_on is also present. "
             "Rejected status means rejected_on present, approved_on absent and voided_on absent. "
             "Use visit_date for calendar windows, including rejected claims, unless asked for an event date explicitly.",
-            "Use explicit DATE bounds derived from reference_date for calendar windows. The SQL tool automatically "
+            "For the last N complete months, use the first day of the reference month as the exclusive "
+            "end and go back N calendar months for the inclusive start. A three-month window is distinct "
+            "from the previous calendar quarter. Use >= start and < end. The SQL tool automatically "
             "excludes future visit dates from every claim query unless include_future_visits is true. "
             "Set it to true only for an explicit request for future visits. Use strftime(visit_date, '%Y-%m') for monthly buckets.",
             "Use current latest loaded version even when loaded_at is after reference_date. "
             "Historical state as of a past load timestamp is outside this reporting interface.",
             "Revenue, claim size and billed amount mean net claim amount. "
             f"{currency_rule}In SGD use claim_amount_sgd, already converted per claim. Round SGD aggregates to cents "
-            "after calculation. If missing SGD amounts could affect the result, show the missing count and caveat.",
+            "after calculation. If missing SGD amounts affect the result, disclose the missing count and caveat. "
+            "Omit the diagnostic count when there are no missing amounts.",
             "For country use provider_country (SG=Singapore, MY=Malaysia, ID=Indonesia, VN=Vietnam). "
             "Retain the literal Unknown in ordinary breakdowns. You may exclude it from rankings if disclosed.",
             "Group provider rankings by provider_id and provider_name. Unmatched claims share a NULL provider_id "

@@ -16,7 +16,7 @@ against the raw database. Each test checks:
 
 ## Evaluation summary
 
-GPT-4.1 mini passed **41 of 41 development cases** on the supplied synthetic
+GPT-5.6 Luna with low reasoning effort passed **41 of 41 development cases** on the supplied synthetic
 database. The suite includes all 10 public question scenarios, with some output
 formats made explicit for automated comparison, plus 31 additional cases.
 The 41 cases comprise 34 answerable requests, 3 requests with insufficient

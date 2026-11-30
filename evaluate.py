@@ -15,7 +15,7 @@ from pathlib import Path
 import duckdb
 from dotenv import load_dotenv
 
-from contract import db_path, to_json
+from contract import DEFAULT_MODEL, db_path, to_json
 from evaluation.cases import CASES, Case
 from sql_tool import execute_sql, reporting_connection
 
@@ -246,7 +246,7 @@ def main():
         "passed": sum(r["data_passed"] and r["answer_passed"] for r in results.values()),
     }
     details = {
-        "model": env.get("OPENAI_MODEL", "gpt-4.1-mini-2025-04-14"),
+        "model": env.get("OPENAI_MODEL", DEFAULT_MODEL),
         "questions": len(cases),
         "data_passed": sum(r["data_passed"] for r in results.values()),
         "answer_passed": sum(r["answer_passed"] for r in results.values()),

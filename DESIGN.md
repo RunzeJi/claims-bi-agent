@@ -66,9 +66,10 @@ behavior and latency. I would also validate the query limits under load.
 
 ## Models and AI usage
 
-The runtime uses GPT-4.1 mini through the OpenAI Responses API for native
-function calling and low latency. It uses strict function schemas, sequential
-tool calls, temperature zero and a bounded conversation kept by the CLI.
+The runtime uses GPT-5.6 Luna through the OpenAI Responses API for
+cost-sensitive native tool calling. It uses low reasoning effort, strict
+function schemas, sequential tool calls and a bounded conversation kept
+by the CLI.
 The API is called with response storage disabled. The question, safe schema and
 SQL results used by the agent are included in the model conversation.
 The evaluation uses deterministic comparisons without a model judge.

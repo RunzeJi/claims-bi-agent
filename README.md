@@ -24,7 +24,7 @@ python run_agent.py --question 'How many approved claims were there last month?'
 python run_sql.py --sql 'SELECT count(*) AS n FROM drug'
 ```
 
-The default is the GPT-4.1 mini snapshot in `.env.example`. Set `OPENAI_MODEL`
+The default is GPT-5.6 Luna with low reasoning effort. Set `OPENAI_MODEL`
 to select a different Responses API model with function calling, and
 `OPENAI_BASE_URL` if your environment uses a compatible endpoint.
 Exported environment variables take precedence. The

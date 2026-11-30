@@ -50,6 +50,9 @@ class ReportingTest(unittest.TestCase):
 
     def test_changed_reference_date_and_reconciled_grouping(self):
         catalog = get_catalog(date(2027, 2, 18))
+        windows = catalog["time_windows_start_inclusive_end_exclusive"]
+        self.assertEqual(windows["last_3_months"], ["2026-11-01", "2027-02-01"])
+        self.assertEqual(windows["last_quarter"], ["2026-10-01", "2027-01-01"])
         start, end = catalog["time_windows_start_inclusive_end_exclusive"]["last_month"]
         self.assertEqual((start, end), ("2027-01-01", "2027-02-01"))
         with patch.dict(os.environ, CLAIMS_DB=self.path), reporting_connection() as session:
@@ -175,13 +178,17 @@ class ReportingTest(unittest.TestCase):
             body = json.loads(request.content)
             received.append(body)
             name, args = next(calls)
-            return httpx2.Response(200, json={"output": [{
+            output = [{
                 "type": "function_call", "call_id": f"call_{len(received)}",
                 "name": name, "arguments": json.dumps(args),
-            }]})
+            }]
+            if len(received) == 1:
+                output.insert(0, {"type": "reasoning", "id": "rs_1", "summary": [],
+                                  "encrypted_content": "opaque-test-reasoning"})
+            return httpx2.Response(200, json={"output": output})
 
         with (
-            patch.dict(os.environ, CLAIMS_DB=self.path, TRACE_FILE=str(trace)),
+            patch.dict(os.environ, CLAIMS_DB=self.path, TRACE_FILE=str(trace), OPENAI_MODEL="gpt-5.6-luna"),
             patch("run_agent.OpenAI", return_value=OpenAI(
                 api_key="test-only", base_url="https://example.invalid/v1",
                 http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
@@ -193,6 +200,10 @@ class ReportingTest(unittest.TestCase):
         self.assertEqual(answer["tables"], [{"columns": ["drugs"], "rows": [(1,)]}])
         self.assertEqual(answer["sql"], ["SELECT count(*) AS drugs FROM drug"])
         self.assertTrue(all(body["store"] is False for body in received))
+        self.assertTrue(all(body["reasoning"] == {"effort": "low"} for body in received))
+        self.assertTrue(all("temperature" not in body for body in received))
+        replayed = next(item for item in received[1]["input"] if item.get("type") == "reasoning")
+        self.assertEqual(replayed["encrypted_content"], "opaque-test-reasoning")
         self.assertEqual(received[1]["input"][-1]["call_id"], "call_1")
         self.assertEqual(received[2]["input"][-1]["call_id"], "call_2")
         events = [json.loads(line) for line in trace.read_text().splitlines()]

@@ -1,6 +1,8 @@
 """Small helpers for the submission contract (brief, section 7). Optional: use, change or ignore."""
 import datetime as dt, decimal, json, os, sys
 
+DEFAULT_MODEL = "gpt-5.6-luna"
+
 
 def db_path():
     """The grader sets CLAIMS_DB. The fallback is only for running locally."""
