@@ -165,6 +165,18 @@ class ReportingTest(unittest.TestCase):
         )
         self.assertIs(json.loads(run.stdout)["ok"], False)
 
+    def test_requested_visit_volume_label_is_replayable(self):
+        query = (
+            "SELECT provider_country, COUNT(*) AS volume FROM claim "
+            "WHERE status = 'approved' GROUP BY 1 ORDER BY volume DESC, provider_country"
+        )
+        with patch.dict(os.environ, CLAIMS_DB=self.path):
+            sql = scope_reporting_sql(query, date(2027, 2, 18), label_visit_volume=True)
+            result = execute_sql(sql)
+        self.assertEqual(result["columns"], ["provider_country", "visit_volume"])
+        self.assertEqual(result["rows"], [("MY", 2), ("Unknown", 1)])
+        self.assertIn("ORDER BY volume DESC", sql)
+
     def test_amount_report_rejects_unrequested_counts(self):
         as_of = date(2027, 2, 18)
         for count_column in (

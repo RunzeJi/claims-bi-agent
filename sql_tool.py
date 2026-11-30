@@ -123,9 +123,25 @@ def validate_amount_projection(statement: exp.Expression) -> None:
         )
 
 
+def with_visit_volume_label(statement: exp.Expression) -> exp.Expression:
+    """Rename the requested visit count without changing the inner query's aliases."""
+    names = [column.output_name for column in statement.selects]
+    if "visit_volume" in {name.casefold() for name in names}:
+        return statement
+    counts = [column.output_name for column in statement.selects
+              if isinstance(column.unalias(), exp.Count) and column.output_name]
+    name = next((label for label in names if label.casefold() == "volume"), None)
+    if name is None and len(counts) == 1:
+        name = counts[0]
+    if name is None:
+        return statement
+    renamed = exp.Star(rename=[exp.alias_(exp.column(name, quoted=True), "visit_volume")])
+    return exp.select(renamed).from_(statement.subquery("report"))
+
+
 def scope_reporting_sql(
     sql: str, as_of: date, *, include_future_visits: bool = False, sgd_only: bool = False,
-    amount_only: bool = False,
+    amount_only: bool = False, label_visit_volume: bool = False,
 ) -> str:
     """Validate reporting filters and apply replayable date and currency projections."""
     statement, tables = parse_and_validate(sql)
@@ -139,21 +155,23 @@ def scope_reporting_sql(
         views["claim"] = f"SELECT {columns} FROM claim{where}"
     if sgd_only and "claim_drug" in tables:
         views["claim_drug"] = "SELECT claim_id, drug_id, qty FROM claim_drug"
-    if not views:
-        return sql
+    if views:
+        # A nonrecursive CTE reads its physical table. Later queries see the scoped version.
+        if any(cte.alias.casefold() in views for cte in statement.find_all(exp.CTE)):
+            raise QueryError("Rename any common table expression that shares a reporting table name.")
+        bindings = ", ".join(f"{name} AS ({query})" for name, query in views.items())
+        scope = sqlglot.parse_one(f"WITH {bindings} SELECT 1", read="duckdb").args["with_"]
+        existing = statement.args.get("with_")
+        if existing is None:
+            statement.set("with_", scope)
+        else:
+            existing.set("expressions", scope.expressions + existing.expressions)
 
-    # A nonrecursive CTE can read the physical table of the same name. Later
-    # queries and CTEs see the scoped projection instead of the raw table.
-    if any(cte.alias.casefold() in views for cte in statement.find_all(exp.CTE)):
-        raise QueryError("Rename any common table expression that shares a reporting table name.")
-    bindings = ", ".join(f"{name} AS ({query})" for name, query in views.items())
-    scope = sqlglot.parse_one(f"WITH {bindings} SELECT 1", read="duckdb").args["with_"]
-    existing = statement.args.get("with_")
-    if existing is None:
-        statement.set("with_", scope)
-    else:
-        existing.set("expressions", scope.expressions + existing.expressions)
-    return statement.sql(dialect="duckdb")
+    if label_visit_volume and "claim" in tables:
+        labelled = with_visit_volume_label(statement)
+        if labelled is not statement:
+            return labelled.sql(dialect="duckdb")
+    return statement.sql(dialect="duckdb") if views else sql
 
 
 @contextmanager
