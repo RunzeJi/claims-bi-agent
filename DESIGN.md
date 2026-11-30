@@ -52,9 +52,9 @@ limits and add a serialized response-size cap.
 **Evaluation.** The evaluator compares the CLI's status, tables and visible
 answer with independent SQL and expected behaviors. It checks that the
 returned SQL appears in the trace and reproduces the table. The latest
-clean ZIP run passed 40/41 with the same rubric. All data checks passed;
-one visible label, Volume, failed the visit-count label check. The three
-cases from the earlier 38/41 rerun now pass. A separate fixture changes
+clean ZIP run passed 41/41 with the unchanged rubric. Earlier clean runs
+passed 38/41 and 40/41. The latest run verified the corrected monetary
+columns, explicit future-visit scope, and Visit volume heading. A separate fixture changes
 the data and reference date. Chat checks cover context carry-over,
 clarification without SQL, and reset.
 
