@@ -88,7 +88,8 @@ It prints per-question outcomes, writes `eval_summary.json` and
 if a case fails. An API availability, credential, or billing failure stops
 the run with exit code 2 before a summary is written. Use `--only` for a
 targeted rerun. See the [evaluation protocol](evaluation/PROTOCOL.md)
-for the grading scope and proposed production acceptance criteria.
+for the grading scope and proposed production acceptance criteria. The short
+[evaluation summary](evaluation/PROTOCOL.md#evaluation-summary) includes representative responses.
 
 The supplied dataset, environment file and local traces are
 ignored by Git.

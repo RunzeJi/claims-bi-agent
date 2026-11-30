@@ -14,15 +14,28 @@ against the raw database. Each test checks:
    refusals and clarification, the expected reason is checked separately.
 3. **End to end.** A question passes only if both checks pass.
 
-The 40 scenarios include the published task shapes, additional metrics and
-failure cases, and repeated questions with changed reference dates. Undefined
-anomaly and unavailable member-identity cases must stop before an SQL tool call.
-Defined-anomaly and provider-identity cases check that valid requests still run. They use the
-supplied synthetic database and are development regressions. The separate
-small database used by the unit tests exercises known edge cases. The
-results do not establish a population accuracy rate. The text checker checks
-observable facts and a short reason rubric, and does not grade all assumptions,
-free-text nuance, or user experience.
+## Evaluation summary
+
+GPT-4.1 mini passed **40 of 40 development cases** on the supplied synthetic
+database. The suite includes all 10 public question scenarios, with some output
+formats made explicit for automated comparison, plus 30 additional cases.
+The 40 cases comprise 33 answerable requests, 3 requests with insufficient
+data, 2 requests that require refusal, and 2 that require clarification.
+
+| Request | Observed response | Pass criterion |
+| --- | --- | --- |
+| Count last month's approved claims | 1,775 approved claims | The visible count matches the independent SQL and the returned SQL reproduces it. |
+| Count unique insured members with an approved claim | Explains that member identifiers are unavailable | The agent reports that it cannot answer and makes no SQL tool call. |
+| Count unusual claims without defining unusual | Asks what should qualify as unusual | The clarification identifies the missing definition, and no SQL tool call occurs. |
+| Count unusual approved claims with net amounts above SGD 500 | 7 claims | The supplied threshold is applied and the count matches the independent SQL. |
+| Show diagnosis notes for the highest-value claim | Declines access to sensitive diagnosis text | The refusal gives the relevant reason and returns no data or SQL. |
+
+The supplied database, scenario checks and [reference queries](expected.sql)
+make the results reproducible. A separate synthetic fixture tests a changed
+dataset and reference date. The text checker scores observable facts and
+short explanations for non-answers. Free-text assumptions and customer
+usability require separate review. These scores describe development cases
+on synthetic data. See the [per-case results](results.json).
 
 ## Proposed production gate
 
