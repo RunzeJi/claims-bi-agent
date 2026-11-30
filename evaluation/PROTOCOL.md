@@ -14,8 +14,10 @@ against the raw database. Each test checks:
    refusals and clarification, the expected reason is checked separately.
 3. **End to end.** A question passes only if both checks pass.
 
-The 36 scenarios include the published task shapes, additional metrics and
-failure cases, and repeated questions with changed reference dates. They use the
+The 40 scenarios include the published task shapes, additional metrics and
+failure cases, and repeated questions with changed reference dates. Undefined
+anomaly and unavailable member-identity cases must stop before an SQL tool call.
+Defined-anomaly and provider-identity cases check that valid requests still run. They use the
 supplied synthetic database and are development regressions. The separate
 small database used by the unit tests exercises known edge cases. The
 results do not establish a population accuracy rate. The text checker checks

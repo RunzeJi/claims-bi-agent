@@ -152,7 +152,13 @@ def check_data(case, answer, expected, trace_path, session):
     tables = answer["tables"]
     sql = answer["sql"]
     if case.status != "answered":
-        return "non-answer returned SQL or data" if tables or sql else None
+        if tables or sql:
+            return "non-answer returned SQL or data"
+        if case.no_sql:
+            traces = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+            if any(event["type"] == "tool_call" and event["name"] == "run_sql" for event in traces):
+                return "SQL was requested before required data or a business definition was available"
+        return None
     if len(tables) != 1 or len(sql) != 1 or not same_rows(tables[0]["rows"], expected, case.ordered):
         return f"expected {expected!r}, got {tables!r}"[:380]
     traces = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]

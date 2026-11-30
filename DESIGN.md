@@ -2,7 +2,10 @@
 
 **Agent loop.** The CLI sends the question to a model with three tools. The
 catalogue returns the reporting schema, table grains, conventions and explicit
-date windows calculated from the request's reference date. The SQL tool runs
+date windows calculated from the request's reference date. The model declares
+the requested entity and any anomaly criterion with that call. The program
+checks whether the entity has an identifier and verifies that a supplied anomaly
+criterion comes from the user conversation before enabling SQL. The SQL tool runs
 a guarded DuckDB query and returns table data with an evidence ID. The final
 tool chooses a response status and references successful evidence IDs. The
 program attaches the original statements and result rows from those IDs, and

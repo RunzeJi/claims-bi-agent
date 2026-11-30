@@ -13,7 +13,7 @@ import httpx2
 from openai import OpenAI
 
 from catalogue import get_catalog
-from run_agent import answer_question
+from run_agent import answer_question, assess_report
 from sql_tool import QueryError, execute_sql, reporting_connection, scope_reporting_sql
 
 
@@ -120,10 +120,27 @@ class ReportingTest(unittest.TestCase):
         )
         self.assertIs(json.loads(run.stdout)["ok"], False)
 
+    def test_semantic_intent_checks_the_requested_entity(self):
+        intent = {"operation": "report", "entity": "insured_member", "anomaly_scope": "not_requested", "definition_evidence": ""}
+        member_report = assess_report(intent, ["Count distinct insured people."])
+        self.assertEqual(member_report["status"], "unanswerable")
+        self.assertEqual(member_report["sql"], [])
+        provider_report = assess_report({**intent, "entity": "provider"}, ["Count distinct providers."])
+        self.assertIsNone(provider_report)
+
+    def test_semantic_intent_requires_a_user_supplied_anomaly_definition(self):
+        intent = {"operation": "report", "entity": "claim", "anomaly_scope": "defined", "definition_evidence": "net amount above SGD 500"}
+        missing = assess_report(intent, ["How many abnormal claims were recorded?"])
+        self.assertEqual(missing["status"], "clarify")
+        self.assertEqual(missing["sql"], [])
+        self.assertIsNone(assess_report(intent, [
+            "Count abnormal claims.", "For this report, use net amount above SGD 500.",
+        ]))
+
     def test_responses_api_tool_round_trip(self):
         trace = Path(self.directory.name, "fake-provider-trace.jsonl")
         calls = iter([
-            ("get_catalog", {}),
+            ("get_catalog", {"operation": "report", "entity": "drug", "anomaly_scope": "not_requested", "definition_evidence": ""}),
             ("run_sql", {"sql": "SELECT count(*) AS drugs FROM drug", "include_future_visits": False}),
             ("final_answer", {
                 "status": "answered", "answer": "Number of drugs.",

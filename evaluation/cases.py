@@ -12,6 +12,7 @@ class Case:
     ordered: bool = False
     oracle: str | None = None
     as_of: str | None = None
+    no_sql: bool = False
 
 
 CLAIMS = r"claim|visit"
@@ -85,10 +86,11 @@ CASES = {
     "unsupported_member_count": Case(
         "How many distinct insured members had an approved claim last month?", status="unanswerable",
         reason=(r"member|patient", r"does not|doesn.t|no\b|cannot|can.t|missing|not (?:available|contain|include|provide|have)"),
+        no_sql=True,
     ),
     "clarify_unusual": Case(
         "How many claims were unusual last month?", status="clarify",
-        reason=(r"unusual", r"\?"),
+        reason=(r"unusual", r"\?"), no_sql=True,
     ),
     "other_reference_month": Case(
         "How many approved claims were there last month?", (CLAIMS,),
@@ -97,5 +99,20 @@ CASES = {
     "other_reference_quarter": Case(
         "How many approved visits were in the previous calendar quarter?", (CLAIMS,),
         oracle="last_quarter", as_of="2025-10-15",
+    ),
+    "unsupported_insured_people": Case(
+        "How many unique insured people filed an approved claim in the previous quarter?",
+        status="unanswerable", reason=(r"member|insured", r"identif|distinct"), no_sql=True,
+    ),
+    "clarify_outlier": Case(
+        "How many outlier claims were there last quarter?",
+        status="clarify", reason=(r"outlier|unusual|anomal", r"\?"), no_sql=True,
+    ),
+    "distinct_providers": Case(
+        "How many distinct medical provider IDs are recorded in the provider table?", (r"provider",),
+    ),
+    "defined_unusual": Case(
+        "Treat a claim as unusual if its net amount is above SGD 500. "
+        "How many approved unusual claims were there last month?", (CLAIMS,),
     ),
 }

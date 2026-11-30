@@ -173,3 +173,12 @@ SELECT min(visit_date) FROM expected_approved;
 
 -- case: active_currencies
 SELECT count(DISTINCT currency_code) FROM expected_approved;
+
+-- case: distinct_providers
+SELECT count(DISTINCT provider_id) FROM provider;
+
+-- case: defined_unusual
+SELECT count(*) FROM expected_approved, eval_input
+WHERE visit_date >= date_trunc('month', as_of) - INTERVAL '1 month'
+  AND visit_date < date_trunc('month', as_of)
+  AND claim_amt / currency_rate > 500;

@@ -3,6 +3,19 @@
 from datetime import date, timedelta
 
 
+# These are identity fields available in the guarded reporting schema.
+# Claim, doctor, and provider IDs cannot identify a distinct insured person.
+REPORTING_IDENTIFIERS = {
+    "claim": "claim.claim_id",
+    "doctor": "doctor.doctor_id",
+    "provider": "provider.provider_id",
+    "drug": "drug.drug_id",
+    "diagnosis": "ref_icd.icd_id",
+    "insured_member": None,
+    "insurance_policy": None,
+}
+
+
 def months_before(month_start: date, count: int) -> date:
     index = month_start.year * 12 + month_start.month - 1 - count
     year, month = divmod(index, 12)
