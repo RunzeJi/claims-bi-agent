@@ -46,14 +46,22 @@ executor rejects oversized results and interrupts long queries. For production,
 I would run queries in isolated workers with enforced wall-clock and resource
 limits and add a serialized response-size cap.
 
-**Evaluation and next week.** The evaluation runs the actual CLI and compares
-its status and result values with independent SQL against the supplied raw
-database. It verifies that the returned SQL appears in the trace and reproduces the result,
-then separately scores the labels and values the reader sees in the answer text. A small fixture exercises a different reference date,
-voided revisions, repeated diagnosis links, currency conversion and unmapped
-groups. I would next add a data-owner-reviewed set of business questions,
-more fixtures for ambiguous state and time windows, and model comparisons that
-track accuracy, refusal behavior and latency.
+**Evaluation.** The evaluator compares the CLI's status, tables and visible
+answer with independent SQL and expected behaviors. It checks that the
+returned SQL appears in the trace and reproduces the table. The 40 cases
+are development tests on synthetic data. A separate fixture changes both
+the dataset and reference date.
+
+**Extensibility.** I chose a direct Responses API loop because the three tools
+fit a short request and the permission and evidence checks are easy to follow.
+A new metric can extend the reporting schema and catalogue with a hand-written
+reference query and regression case. The executor and CLI contract are shared.
+The model is configurable. Durable tasks or human approval would justify an
+orchestration layer around the existing tools and tests.
+
+**With another week.** I would enforce data access by user identity, create
+a data-owner-reviewed holdout set, and compare models on accuracy, refusal
+behavior and latency. I would also validate the query limits under load.
 
 ## Models and AI usage
 
