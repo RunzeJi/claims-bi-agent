@@ -9,6 +9,13 @@ response status and cites successful evidence IDs. The program renders
 answers from those results and attaches the executed SQL. Tool errors go
 back to the model for correction within a fixed turn and time budget.
 
+**Entry points.** `submission.json` defines independent, single-request
+commands with one JSON object on stdout. The optional interactive CLI uses
+the same catalogue, SQL executor and result-backed answers. It keeps bounded
+excerpts of the last six turns in memory to resolve follow-ups. Each report
+runs fresh SQL. The chat asks for missing context before querying, and
+`/reset` clears the conversation. `/sql` shows the most recent reply's SQL.
+
 **Reporting data.** Trusted initialization opens the supplied database
 read-only and builds an in-memory reporting schema. Each claim uses its latest
 load before any status or visit window is applied. Identical versions collapse.
@@ -18,39 +25,38 @@ and normalized provider and doctor labels. Status precedence is voided,
 approved, rejected, pending. Provider and doctor lookups preserve unmatched
 claims as Unknown and prevent dimension fan-out. Unmatched providers share a
 single reporting key, with the source ID retained for data checks. Diagnosis
-associations are deduplicated by claim and ICD ID. One claim can contribute to several diagnosis
-groups. Drug lines retain their original grain.
+associations are deduplicated by claim and ICD ID. A claim can contribute
+to several diagnosis groups. Drug lines retain their original grain.
 
-**Assumptions to confirm.** I would ask whether the reference date is meant
-to reconstruct what staff knew on that date, and whether a rejection report
-tracks rejection events or currently rejected claims. I used the latest loaded
-version available in the file, and treat the reference date as the visit cutoff
-and calendar anchor. The SQL tool compiles the visit cutoff into the claim
-relation before joins and aggregation, even for questions without a time
-window. The returned SQL includes the cutoff for replay. Requests about
-future-dated visits can explicitly opt in. The default rejection report
-counts currently rejected claims by visit date. Event-date reporting requires an explicit request. I
-would also confirm how to resolve ties in load timestamps, how to attribute a
-primary diagnosis, and how to report amounts when exchange rates are missing.
-A nonpositive or nonfinite rate yields an unavailable SGD amount and the
-catalogue instructs the agent to surface that gap when it affects an answer.
+**Assumptions to confirm.** Reports use the latest loaded version. The
+reference date anchors complete calendar windows and the normal visit cutoff,
+which the SQL tool applies before joins and aggregation. A request for future
+visits can opt in. Rejection reports count currently rejected claims and
+apply date windows to the visit date. An explicit request can use the
+rejection event date.
+I would confirm historical as-of semantics, how to resolve load ties, what
+counts as a primary diagnosis, and how to report missing exchange rates.
+Invalid rates yield an unavailable SGD amount, with a caveat when material.
 
 **SQL boundary.** The agent and standalone command share the same executor.
 It accepts a single parsed SELECT or set operation and limits relations and
 functions to the reporting allowlist. DuckDB also checks statement type.
 The agent rejects literal country names on code fields and provides a
-correction before executing SQL. The
-supplied catalog is detached before executing user SQL and external access is
-then disabled. The in-memory diagnostic table physically omits notes. The
-executor rejects oversized results and interrupts long queries. For production,
+correction before executing SQL. The supplied database is detached before
+user SQL runs, and external access is disabled. The in-memory diagnosis
+table omits notes. The executor rejects oversized results and interrupts
+long queries. For production,
 I would run queries in isolated workers with enforced wall-clock and resource
 limits and add a serialized response-size cap.
 
 **Evaluation.** The evaluator compares the CLI's status, tables and visible
 answer with independent SQL and expected behaviors. It checks that the
-returned SQL appears in the trace and reproduces the table. The 41 cases
-are development tests on synthetic data. A separate fixture changes both
-the dataset and reference date.
+returned SQL appears in the trace and reproduces the table. The saved
+synthetic-data run passed 41/41. A clean extraction rerun passed 38/41:
+two replies added columns and one misclassified an explicit future-visit
+request. A separate fixture changes the data and reference date. Chat
+checks use the same SQL reference values and test context carry-over,
+clarification without SQL, and reset.
 
 **Extensibility.** I chose a direct Responses API loop because the three tools
 fit a short request and the permission and evidence checks are easy to follow.
