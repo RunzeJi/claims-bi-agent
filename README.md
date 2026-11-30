@@ -83,8 +83,8 @@ and run without API access.
 
 ### Reproduce the evaluation
 
-The recorded run passed **41/41 development cases** on the supplied synthetic
-database. Cases cover numerical reports, missing data, clarification, and
+The latest clean ZIP run passed **40/41 development cases** on the supplied
+synthetic database. All SQL/data checks passed, with one visible column-label failure. Cases cover numerical reports, missing data, clarification, and
 refusal. For example, the last-month count matched the reference at 1,775
 approved claims. The agent asked for a definition of unusual claims before
 querying. See the [short evaluation summary](evaluation/PROTOCOL.md#evaluation-summary).

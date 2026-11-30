@@ -16,8 +16,9 @@ against the raw database. Each test checks:
 
 ## Evaluation summary
 
-GPT-5.6 Luna with low reasoning effort passed **41 of 41 development cases** on the supplied synthetic
-database. The suite includes all 10 public question scenarios, with some output
+The latest clean ZIP run with GPT-5.6 Luna at low reasoning effort passed
+**40 of 41 development cases** on the supplied synthetic database. All SQL/data
+checks passed. One response used the ambiguous label Volume for visit count. The suite includes all 10 public question scenarios, with some output
 formats made explicit for automated comparison, plus 31 additional cases.
 The 41 cases comprise 34 answerable requests, 3 requests with insufficient
 data, 2 requests that require refusal, and 2 that require clarification.

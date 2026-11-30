@@ -51,11 +51,11 @@ limits and add a serialized response-size cap.
 
 **Evaluation.** The evaluator compares the CLI's status, tables and visible
 answer with independent SQL and expected behaviors. It checks that the
-returned SQL appears in the trace and reproduces the table. The saved
-synthetic-data run passed 41/41. A clean extraction rerun passed 38/41:
-two replies added columns and one misclassified an explicit future-visit
-request. A separate fixture changes the data and reference date. Chat
-checks use the same SQL reference values and test context carry-over,
+returned SQL appears in the trace and reproduces the table. The latest
+clean ZIP run passed 40/41 with the same rubric. All data checks passed;
+one visible label, Volume, failed the visit-count label check. The three
+cases from the earlier 38/41 rerun now pass. A separate fixture changes
+the data and reference date. Chat checks cover context carry-over,
 clarification without SQL, and reset.
 
 **Extensibility.** I chose a direct Responses API loop because the three tools
